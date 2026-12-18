@@ -3,9 +3,9 @@ Variation Blueprint Generator module.
 Creates structured blueprints with locked formulas, controlled numeric parameters,
 and rich entity/scenario diversity prior to LLM natural language synthesis.
 
-Each domain has 30 scenario entries with realistic parameter values.
-8 variation strategies rotate across blueprints to ensure genuine reasoning diversity
-beyond superficial numeric substitution.
+Each domain has 30 authored base scenarios. Additional indexed cycles derive
+new domain-valid parameter values so generation does not repeat after item 30.
+Eight strategy labels rotate across generated blueprints.
 
 Strategies:
   direct_calculation   – apply the formula directly
@@ -148,76 +148,93 @@ CHEM_REACTION_SCENARIOS: List[Tuple[str, float, float]] = [
 ]
 
 # ---------------------------------------------------------------------------
-# Computer Science  (input size N, constant c)  →  T(n) = c × n × log₂(n)
+# Computer Science — scenarios whose stated operation model is O(n log n)
 # ---------------------------------------------------------------------------
+# IMPORTANT: Every scenario below is intentionally compatible with the same
+# explicit estimate model T(n) = c * n * log2(n). The question states that model
+# as an assumption; it does not claim that every implementation has identical
+# constants or best/worst-case behaviour.
 CS_ALGORITHM_SCENARIOS: List[Tuple[str, float, float]] = [
-    ("merge sort on integer array",             1024.0,  1.0),
-    ("heapsort on floating-point list",          512.0,  1.0),
-    ("quicksort average-case partition",        2048.0,  1.0),
-    ("Dijkstra shortest-path traversal",         256.0,  2.0),
-    ("B-tree index range scan",                  512.0,  3.0),
-    ("Huffman encoding tree build",             1000.0,  1.0),
-    ("FFT frequency-domain transform",          2048.0,  0.5),
-    ("in-place radix sort LSD pass",            4096.0,  1.0),
-    ("balanced BST insertion sequence",          800.0,  1.5),
-    ("priority-queue graph relaxation",          300.0,  2.0),
-    ("counting sort bucket distribution",       5000.0,  1.0),
-    ("segment tree range-query build",          1024.0,  2.0),
-    ("log-structured merge-tree compaction",     512.0,  4.0),
-    ("k-way external merge pass",               2000.0,  3.0),
-    ("cache-oblivious matrix transpose",         256.0,  1.0),
-    ("tournament sort pass",                    1500.0,  1.0),
-    ("introspective sort fallback heapsort",    4000.0,  1.0),
-    ("trie prefix compression build",           3000.0,  1.0),
-    ("sparse-graph BFS adjacency scan",          600.0,  2.0),
-    ("skyline problem merge step",               400.0,  1.0),
-    ("balanced merge of k sorted arrays",       2048.0,  2.0),
-    ("order-statistic tree rank query",          512.0,  1.5),
-    ("LZ77 sliding window compression",         8192.0,  0.5),
-    ("parallel prefix-sum scan",               16384.0,  0.1),
-    ("red-black tree rebalance sequence",       1024.0,  2.0),
-    ("hash table probe sequence",               4096.0,  0.3),
-    ("skip list insertion with n levels",        512.0,  2.0),
-    ("van Emde Boas tree successor query",       256.0,  1.0),
-    ("bottom-up DP knapsack fill",              2000.0,  1.0),
-    ("suffix array construction SA-IS",         1024.0,  3.0),
+    ("merge_sort: comparison-count estimate", 1024.0, 1.0),
+    ("heapsort: comparison-count estimate", 512.0, 1.0),
+    ("quicksort_average: average-case comparison estimate", 2048.0, 1.0),
+    ("huffman_heap: priority-queue tree construction", 1000.0, 1.0),
+    ("radix2_fft: butterfly-operation estimate", 2048.0, 0.5),
+    ("balanced_bst: construction from random distinct keys", 800.0, 1.5),
+    ("avl_tree: construction by successive insertions", 1200.0, 1.0),
+    ("tree_sort: average-case key comparison estimate", 1500.0, 1.0),
+    ("b_tree: construction by successive insertions", 4096.0, 0.75),
+    ("external_merge_sort: comparison work across merge levels", 5000.0, 0.8),
+    ("merge_sort: comparison-count estimate for sensor records", 4096.0, 0.65),
+    ("heapsort: comparison-count estimate for exam scores", 2048.0, 0.9),
+    ("quicksort_average: average-case comparison estimate for files", 4096.0, 0.7),
+    ("huffman_heap: priority-queue construction for symbols", 2048.0, 0.8),
+    ("radix2_fft: butterfly-operation estimate for signal samples", 4096.0, 0.4),
+    ("balanced_bst: construction from random database keys", 1600.0, 1.2),
+    ("avl_tree: construction for indexed records", 2400.0, 0.85),
+    ("tree_sort: average-case comparison estimate for inventory", 3000.0, 0.75),
+    ("b_tree: construction for database index keys", 8192.0, 0.55),
+    ("external_merge_sort: comparison work for log files", 10000.0, 0.5),
+    ("merge_sort: comparison-count estimate for transactions", 8192.0, 0.6),
+    ("heapsort: comparison-count estimate for measurements", 4096.0, 0.7),
+    ("quicksort_average: average-case estimate for catalogue entries", 8192.0, 0.5),
+    ("huffman_heap: priority-queue construction for a text corpus", 4096.0, 0.6),
+    ("radix2_fft: butterfly-operation estimate for audio data", 8192.0, 0.3),
+    ("balanced_bst: construction from random catalogue keys", 3200.0, 1.0),
+    ("avl_tree: construction for telemetry records", 4800.0, 0.7),
+    ("tree_sort: average-case estimate for product identifiers", 6000.0, 0.6),
+    ("b_tree: construction for storage index entries", 16384.0, 0.4),
+    ("external_merge_sort: comparison work for archival records", 20000.0, 0.35),
 ]
 
 # ---------------------------------------------------------------------------
-# Mathematics  (parameter_a, parameter_b)  →  result = a / b
+# Mathematics — all scenarios genuinely use a ratio or unit-rate relationship
 # ---------------------------------------------------------------------------
 MATH_SCENARIOS: List[Tuple[str, float, float]] = [
-    ("definite integral over closed interval",     48.0,   6.0),
-    ("probability of compound event",               3.0,  12.0),
-    ("linear regression slope estimate",           84.5,   5.0),
-    ("matrix determinant expansion",              126.0,   9.0),
-    ("geometric sequence nth-term ratio",          96.0,   4.0),
-    ("Taylor series coefficient calculation",      15.0,   6.0),
-    ("Euler method first-step approximation",      50.0,  10.0),
-    ("binomial coefficient n-choose-k",           120.0,  24.0),
-    ("Gaussian elimination pivot row",             72.0,   8.0),
-    ("hypothesis test z-score computation",         3.6,   0.6),
-    ("Fourier series amplitude coefficient",      180.0,  12.0),
-    ("area under parabola by integration",         64.0,   4.0),
-    ("chi-squared statistic contribution",          7.5,   2.5),
-    ("confidence interval half-width",              1.96,  0.49),
-    ("sample variance normalisation",             225.0,   9.0),
-    ("limit of rational function at infinity",     40.0,   8.0),
-    ("dot product normalisation factor",           90.0,   6.0),
-    ("modular arithmetic residue",                100.0,   7.0),
-    ("Stirling approximation ratio",               50.0,   5.0),
-    ("linear programming objective value",        240.0,  12.0),
-    ("recurrence relation closed-form term",      512.0,  16.0),
-    ("eigenvalue power iteration step",            75.0,  15.0),
-    ("partial derivative chain rule result",       36.0,   4.0),
-    ("expected value of discrete distribution",    28.0,   7.0),
-    ("surface area ratio of similar solids",       54.0,   6.0),
-    ("vector projection scalar component",         45.0,   9.0),
-    ("composite function inverse evaluation",      81.0,   3.0),
-    ("Markov chain steady-state probability",       0.6,   0.12),
-    ("numerical integration trapezoidal error",     0.5,   0.1),
-    ("simplex ratio test minimum quotient",        60.0,   5.0),
+    ("unit_price: alloy purchase", 48.0, 6.0),
+    ("map_scale: regional road map", 72.0, 9.0),
+    ("gear_ratio: motor drive", 48.0, 6.0),
+    ("aspect_ratio: display panel", 48.0, 18.0),
+    ("recipe_ratio: flour per serving", 360.0, 12.0),
+    ("slope: coordinate grid line", 24.0, 6.0),
+    ("density: metal sample", 84.0, 12.0),
+    ("productivity_rate: assembly line", 420.0, 7.0),
+    ("fuel_economy: delivery vehicle", 360.0, 12.0),
+    ("concentration: saline solution", 18.0, 3.0),
+    ("unit_price: laboratory reagent", 63.0, 9.0),
+    ("map_scale: hiking map", 120.0, 15.0),
+    ("gear_ratio: conveyor gearbox", 60.0, 12.0),
+    ("aspect_ratio: presentation screen", 64.0, 36.0),
+    ("recipe_ratio: rice per portion", 500.0, 20.0),
+    ("slope: ramp profile", 15.0, 5.0),
+    ("density: liquid sample", 45.0, 15.0),
+    ("productivity_rate: document scanning", 540.0, 9.0),
+    ("fuel_economy: test vehicle", 420.0, 14.0),
+    ("concentration: sugar solution", 32.0, 8.0),
+    ("unit_price: electrical cable", 96.0, 8.0),
+    ("map_scale: campus map", 45.0, 5.0),
+    ("gear_ratio: robotics mechanism", 72.0, 9.0),
+    ("aspect_ratio: camera sensor", 36.0, 24.0),
+    ("recipe_ratio: spice mixture", 90.0, 15.0),
+    ("slope: road gradient", 18.0, 12.0),
+    ("density: polymer specimen", 96.0, 16.0),
+    ("productivity_rate: component testing", 750.0, 15.0),
+    ("fuel_economy: electric-generator fuel test", 525.0, 15.0),
+    ("concentration: buffer solution", 27.0, 4.5),
 ]
+
+MATH_SCENARIO_CONFIG = {
+    "unit_price": {"unit_a": "$", "unit_b": "kg", "result_unit": "$/kg", "target": "unit price", "task": "unit-rate calculation"},
+    "map_scale": {"unit_a": "km", "unit_b": "cm", "result_unit": "km/cm", "target": "map scale rate", "task": "map-scale ratio calculation"},
+    "gear_ratio": {"unit_a": "teeth", "unit_b": "teeth", "result_unit": "ratio", "target": "gear ratio", "task": "mechanical ratio calculation"},
+    "aspect_ratio": {"unit_a": "cm", "unit_b": "cm", "result_unit": "ratio", "target": "aspect ratio", "task": "aspect-ratio calculation"},
+    "recipe_ratio": {"unit_a": "g", "unit_b": "servings", "result_unit": "g/serving", "target": "ingredient amount per serving", "task": "recipe proportion calculation"},
+    "slope": {"unit_a": "units", "unit_b": "units", "result_unit": "slope", "target": "slope", "task": "gradient calculation"},
+    "density": {"unit_a": "g", "unit_b": "cm^3", "result_unit": "g/cm^3", "target": "density", "task": "density calculation"},
+    "productivity_rate": {"unit_a": "components", "unit_b": "hours", "result_unit": "components/hour", "target": "production rate", "task": "unit-rate calculation"},
+    "fuel_economy": {"unit_a": "km", "unit_b": "L", "result_unit": "km/L", "target": "fuel economy", "task": "fuel-efficiency calculation"},
+    "concentration": {"unit_a": "g", "unit_b": "L", "result_unit": "g/L", "target": "concentration", "task": "concentration calculation"},
+}
 
 
 # ---------------------------------------------------------------------------
@@ -246,91 +263,195 @@ def _make_blueprint(
     bloom_level: str = "Apply",
 ) -> VariationBlueprint:
     """
-    Build a domain-appropriate VariationBlueprint for the given scenario index.
-    The strategy field is rotated by STRATEGIES[index % len(STRATEGIES)] when not supplied.
+    Build a domain-appropriate blueprint for any non-negative index.
+
+    The first 30 positions use the authored base scenarios. Later cycles
+    derive new, numerically valid parameter sets and identify them with a
+    distinct scenario label. This prevents indexes 30, 60, ... from silently
+    repeating the first cycle.
+
+    The formulas remain unchanged; only their input parameters and contextual
+    labels vary.
     """
-    d = domain.lower()
+    if index < 0:
+        raise ValueError("Blueprint index cannot be negative.")
+
+    domain_lower = domain.lower()
     strat = strategy or STRATEGIES[index % len(STRATEGIES)]
     scenarios = _get_domain_scenarios(domain)
-    scenario_name, param_a, param_b = scenarios[index % len(scenarios)]
 
-    # For reverse_variable strategies in Physics, solve for distance/time instead of velocity
-    if strat == "reverse_variable" and "physics" in d or (
-        "distance" not in d and "time" not in d and "velocity" not in d
-        and "electrical" not in d and "chem" not in d
-        and "math" not in d and "computer" not in d
-    ):
-        # Physics reverse: find time given velocity and distance
-        if strat == "reverse_variable":
-            return VariationBlueprint(
-                domain=domain, topic=topic, learning_objective=obj_text,
-                formula="t = d / v",
-                task_type="quantitative calculation",
-                scenario=scenario_name,
-                target_variable="time",
-                known_variables={"distance": param_a, "velocity": round(param_a / param_b, 2)},
-                units={"distance": "m", "velocity": "m/s", "time": "s"},
-                strategy_name=strat, target_bloom_level=bloom_level,
-            )
+    cycle, scenario_index = divmod(index, len(scenarios))
+    scenario_name, param_a, param_b = scenarios[scenario_index]
 
-    if "computer" in d or d in {"cs", "algorithm"}:
+    # Build additional cycles from the same domain-valid base examples.
+    # Separate scaling factors keep the two parameters informative.
+    if cycle > 0:
+        scenario_name = f"{scenario_name} - variant set {cycle + 1}"
+
+        if "electrical" in domain_lower or domain_lower in {"ee", "circuit"}:
+            param_a = float(f"{param_a * (1.0 + 0.13 * cycle):.7g}")
+            param_b = float(f"{param_b * (1.0 + 0.07 * cycle):.7g}")
+
+        elif "chem" in domain_lower:
+            scale = 1.0 + 0.11 * cycle
+            param_a = round(param_a * scale, 1)
+            param_b = round(param_b * scale, 1)
+            # Preserve a chemically plausible actual yield below theoretical.
+            if param_a >= param_b:
+                param_a = round(max(0.1, param_b - 0.1), 1)
+
+        elif "computer" in domain_lower or domain_lower in {"cs", "algorithm"}:
+            param_a = max(2.0, round(param_a * (1.0 + 0.13 * cycle)))
+            param_b = float(f"{param_b * (1.0 + 0.05 * cycle):.7g}")
+
+        elif "math" in domain_lower:
+            param_a = float(f"{param_a * (1.0 + 0.11 * cycle):.7g}")
+            param_b = float(f"{param_b * (1.0 + 0.07 * cycle):.7g}")
+
+        else:
+            # Physics / kinematics and the default physical domain.
+            param_a = max(1.0, round(param_a * (1.0 + 0.17 * cycle)))
+            param_b = max(1.0, round(param_b * (1.0 + 0.09 * cycle)))
+
+    # Physics reverse-variable tasks use the same kinematic relationship,
+    # but ask for time rather than velocity.
+    if "physics" in domain_lower and strat == "reverse_variable":
+        distance = float(param_a)
+        time_value = float(param_b)
+        velocity = round(distance / max(time_value, 1e-12), 4)
+
         return VariationBlueprint(
-            domain=domain, topic=topic, learning_objective=obj_text,
-            formula="T(n) = c * n * log2(n)",
-            task_type="algorithmic complexity analysis",
+            domain=domain,
+            topic=topic,
+            learning_objective=obj_text,
+            formula="t = d / v",
+            task_type="quantitative calculation",
             scenario=scenario_name,
-            target_variable="operation count",
-            known_variables={"size": param_a, "constant": param_b},
-            units={"size": "elements", "operation_count": "operations"},
-            strategy_name=strat, target_bloom_level=bloom_level,
+            target_variable="time",
+            known_variables={
+                "distance": distance,
+                "velocity": velocity,
+            },
+            units={
+                "distance": "m",
+                "velocity": "m/s",
+                "time": "s",
+            },
+            strategy_name=strat,
+            target_bloom_level=bloom_level,
         )
 
-    if "electrical" in d or d in {"ee", "circuit"}:
+    if "computer" in domain_lower or domain_lower in {"cs", "algorithm"}:
         return VariationBlueprint(
-            domain=domain, topic=topic, learning_objective=obj_text,
+            domain=domain,
+            topic=topic,
+            learning_objective=obj_text,
+            formula="T(n) = c * n * log2(n)",
+            task_type="n-log-n operation-count estimate under the explicitly stated model",
+            scenario=scenario_name,
+            target_variable="operation count",
+            known_variables={
+                "size": float(param_a),
+                "constant": float(param_b),
+            },
+            units={
+                "size": "elements",
+                "operation_count": "operations",
+            },
+            strategy_name=strat,
+            target_bloom_level=bloom_level,
+        )
+
+    if "electrical" in domain_lower or domain_lower in {"ee", "circuit"}:
+        return VariationBlueprint(
+            domain=domain,
+            topic=topic,
+            learning_objective=obj_text,
             formula="V = I * R",
             task_type="quantitative circuit calculation",
             scenario=scenario_name,
             target_variable="voltage",
-            known_variables={"current": param_a, "resistance": param_b},
-            units={"current": "A", "resistance": "Ω", "voltage": "V"},
-            strategy_name=strat, target_bloom_level=bloom_level,
+            known_variables={
+                "current": float(param_a),
+                "resistance": float(param_b),
+            },
+            units={
+                "current": "A",
+                "resistance": "Ω",
+                "voltage": "V",
+            },
+            strategy_name=strat,
+            target_bloom_level=bloom_level,
         )
 
-    if "chem" in d:
+    if "chem" in domain_lower:
         return VariationBlueprint(
-            domain=domain, topic=topic, learning_objective=obj_text,
+            domain=domain,
+            topic=topic,
+            learning_objective=obj_text,
             formula="yield = actual / theoretical * 100",
             task_type="quantitative chemistry calculation",
             scenario=scenario_name,
             target_variable="percent yield",
-            known_variables={"actual": param_a, "theoretical": param_b},
-            units={"actual": "g", "theoretical": "g", "yield": "%"},
-            strategy_name=strat, target_bloom_level=bloom_level,
+            known_variables={
+                "actual": float(param_a),
+                "theoretical": float(param_b),
+            },
+            units={
+                "actual": "g",
+                "theoretical": "g",
+                "yield": "%",
+            },
+            strategy_name=strat,
+            target_bloom_level=bloom_level,
         )
 
-    if "math" in d:
+    if "math" in domain_lower:
+        scenario_kind = scenario_name.split(":", 1)[0].strip().lower()
+        config = MATH_SCENARIO_CONFIG.get(scenario_kind)
+        if config is None:
+            raise ValueError(f"Unsupported Mathematics blueprint scenario: {scenario_name!r}")
         return VariationBlueprint(
-            domain=domain, topic=topic, learning_objective=obj_text,
+            domain=domain,
+            topic=topic,
+            learning_objective=obj_text,
             formula="result = parameter_a / parameter_b",
-            task_type="quantitative mathematical calculation",
+            task_type=config["task"],
             scenario=scenario_name,
-            target_variable="result",
-            known_variables={"parameter_a": param_a, "parameter_b": param_b},
-            units={"parameter_a": "units", "parameter_b": "units", "result": "units"},
-            strategy_name=strat, target_bloom_level=bloom_level,
+            target_variable=config["target"],
+            known_variables={
+                "parameter_a": float(param_a),
+                "parameter_b": float(param_b),
+            },
+            units={
+                "parameter_a": config["unit_a"],
+                "parameter_b": config["unit_b"],
+                "result": config["result_unit"],
+            },
+            strategy_name=strat,
+            target_bloom_level=bloom_level,
         )
 
-    # Default: Physics kinematics — velocity
+    # Default: Physics kinematics — velocity.
     return VariationBlueprint(
-        domain=domain, topic=topic, learning_objective=obj_text,
+        domain=domain,
+        topic=topic,
+        learning_objective=obj_text,
         formula="v = d / t",
         task_type="quantitative calculation",
         scenario=scenario_name,
         target_variable="velocity",
-        known_variables={"distance": param_a, "time": param_b},
-        units={"distance": "m", "time": "s", "velocity": "m/s"},
-        strategy_name=strat, target_bloom_level=bloom_level,
+        known_variables={
+            "distance": float(param_a),
+            "time": float(param_b),
+        },
+        units={
+            "distance": "m",
+            "time": "s",
+            "velocity": "m/s",
+        },
+        strategy_name=strat,
+        target_bloom_level=bloom_level,
     )
 
 

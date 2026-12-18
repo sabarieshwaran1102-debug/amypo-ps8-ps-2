@@ -1,61 +1,49 @@
 """
-Local / Open-Weight LLM Provider.
-Connects to Ollama (or any compatible local runtime) via its HTTP API.
-Default model: Qwen 3 4B (qwen3:4b).
+Local / Open-Weight LLM Provider for AMYPO.
 
-Error handling
---------------
-* URLError       — Ollama not running or unreachable → ProviderError
-* HTTPError 404  — model not pulled             → ProviderError with pull hint
-* HTTPError 500  — Ollama internal error        → ProviderError
-* JSONDecodeError — garbled response            → retry, then ProviderError
-* ValidationError — schema mismatch             → retry, then ProviderError
-* Empty response  — model returned blank        → retry, then ProviderError
-
-Qwen 3 notes
-------------
-* think=false is sent on every request to suppress <think>…</think> reasoning
-  preambles.  When format=json is used, Qwen 3 returns clean JSON directly.
-* _strip_think_blocks() removes any residual thinking blocks defensively.
-
-Never silently falls back to mock providers.
+Connects to Ollama through its local HTTP API. The provider supports bounded
+output generation, bounded context, model keep-alive, structured JSON output,
+and explicit timeout errors. It never falls back to a mock provider.
 """
+
+from __future__ import annotations
 
 import json
 import logging
 import re
+import socket
 import urllib.error
 import urllib.request
 from typing import Any, Optional, Type, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
+from packages.common.config import settings
 from packages.common.exceptions import ProviderError
 from packages.common.providers.interfaces import LLMProvider
-from packages.common.config import settings
 
 T = TypeVar("T", bound=BaseModel)
-logger = logging.getLogger("amigo.providers.local")
+logger = logging.getLogger("amypo.providers.local")
 
 _THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 
 
 def _strip_think_blocks(text: str) -> str:
-    """Remove <think>…</think> reasoning blocks emitted by Qwen 3 in non-JSON mode."""
+    """Remove residual Qwen <think>...</think> blocks."""
     return _THINK_RE.sub("", text).strip()
 
 
 def _http_post(endpoint: str, payload: dict, timeout: float) -> dict:
-    """Execute a single POST to an Ollama endpoint and return parsed JSON."""
-    req = urllib.request.Request(
+    """POST to Ollama and return its non-streaming JSON response."""
+    request = urllib.request.Request(
         endpoint,
         data=json.dumps(payload).encode("utf-8"),
         headers={"Content-Type": "application/json"},
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return json.loads(resp.read().decode("utf-8"))
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         if exc.code == 404:
             raise ProviderError(
@@ -63,15 +51,58 @@ def _http_post(endpoint: str, payload: dict, timeout: float) -> dict:
                 f"Run: ollama pull {payload.get('model')}"
             ) from exc
         raise ProviderError(f"Ollama HTTP error {exc.code}: {exc.reason}") from exc
+    except (TimeoutError, socket.timeout) as exc:
+        raise ProviderError(
+            f"Ollama request timed out after {timeout:g} seconds. "
+            "The model may be overloaded or the prompt may be too expensive. "
+            "Try a smaller num_predict/context or check Ollama resource usage."
+        ) from exc
     except urllib.error.URLError as exc:
+        reason = getattr(exc, "reason", None)
+        if isinstance(reason, (TimeoutError, socket.timeout)):
+            raise ProviderError(
+                f"Ollama request timed out after {timeout:g} seconds."
+            ) from exc
         raise ProviderError(
             f"Ollama runtime unreachable at {endpoint}. "
-            f"Is Ollama running? Start with: ollama serve"
+            "Is Ollama running? Start with: ollama serve"
         ) from exc
+    except json.JSONDecodeError as exc:
+        raise ProviderError(f"Ollama returned invalid JSON: {exc}") from exc
+
+
+def _generation_options(
+    kwargs: dict[str, Any],
+    *,
+    default_num_predict: int,
+    default_temperature: float,
+) -> dict[str, Any]:
+    """Build conservative, explicitly bounded Ollama generation options."""
+    options: dict[str, Any] = {
+        "temperature": float(kwargs.get("temperature", default_temperature)),
+        "num_predict": int(kwargs.get("num_predict", default_num_predict)),
+    }
+
+    # A context limit reduces unnecessary memory usage and prompt evaluation
+    # cost. Callers can override it for longer, legitimate tasks.
+    num_ctx = kwargs.get("num_ctx", 4096)
+    if num_ctx is not None:
+        options["num_ctx"] = int(num_ctx)
+
+    for key in ("top_p", "top_k", "repeat_penalty", "seed"):
+        if key in kwargs and kwargs[key] is not None:
+            options[key] = kwargs[key]
+
+    if options["num_predict"] <= 0:
+        raise ValueError("num_predict must be greater than zero.")
+    if "num_ctx" in options and options["num_ctx"] <= 0:
+        raise ValueError("num_ctx must be greater than zero.")
+
+    return options
 
 
 class LocalLLMProvider(LLMProvider):
-    """LLM provider calling a locally-running Ollama instance."""
+    """LLM provider calling a locally running Ollama instance."""
 
     def __init__(
         self,
@@ -79,13 +110,25 @@ class LocalLLMProvider(LLMProvider):
         model_name: Optional[str] = None,
         timeout: Optional[float] = None,
         max_retries: Optional[int] = None,
-    ):
+    ) -> None:
         self.base_url = (base_url or settings.local_base_url).rstrip("/")
         self.model_name = model_name or settings.local_model
-        self.timeout = timeout if timeout is not None else settings.llm_timeout
-        self.max_retries = max(1, max_retries if max_retries is not None else settings.llm_max_retries)
+        self.timeout = float(timeout if timeout is not None else settings.llm_timeout)
+        self.max_retries = max(
+            1,
+            int(max_retries if max_retries is not None else settings.llm_max_retries),
+        )
+        if self.timeout <= 0:
+            raise ValueError("timeout must be greater than zero.")
 
-    # ------------------------------------------------------------------ public
+    def _base_payload(self, kwargs: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "model": self.model_name,
+            "stream": False,
+            "think": False,
+            # Keep Qwen loaded across the seed/generation calls in one run.
+            "keep_alive": kwargs.get("keep_alive", "10m"),
+        }
 
     def generate_text(
         self,
@@ -93,39 +136,53 @@ class LocalLLMProvider(LLMProvider):
         system_prompt: Optional[str] = None,
         **kwargs: Any,
     ) -> str:
+        if not isinstance(prompt, str) or not prompt.strip():
+            raise ValueError("prompt must be a non-empty string.")
+
         endpoint = f"{self.base_url}/api/generate"
-        payload: dict = {
-            "model": self.model_name,
-            "prompt": prompt,
-            "stream": False,
-            "options": {"temperature": kwargs.get("temperature", 0.7)},
-        }
+        payload = self._base_payload(kwargs)
+        payload["prompt"] = prompt
+        payload["options"] = _generation_options(
+            kwargs,
+            default_num_predict=192,
+            default_temperature=0.4,
+        )
         if system_prompt:
             payload["system"] = system_prompt
-        # Qwen 3 supports think=false to suppress <think> reasoning blocks.
-        # Always set it so responses are clean and predictable.
-        payload["think"] = False
 
         last_error: Optional[Exception] = None
         for attempt in range(1, self.max_retries + 1):
             try:
                 result = _http_post(endpoint, payload, self.timeout)
-                text = result.get("response", "").strip()
-                if not text:
-                    raise ProviderError("Ollama returned an empty text response.")
-                # Strip any residual <think>…</think> blocks defensively
+                text = str(result.get("response", "") or "").strip()
                 text = _strip_think_blocks(text)
                 if not text:
-                    raise ProviderError("Response was empty after stripping think blocks.")
+                    raise ProviderError("Ollama returned an empty text response.")
+                logger.debug(
+                    "Ollama text generation completed: model=%s prompt_tokens=%s "
+                    "output_tokens=%s duration_ns=%s",
+                    self.model_name,
+                    result.get("prompt_eval_count", "n/a"),
+                    result.get("eval_count", "n/a"),
+                    result.get("total_duration", "n/a"),
+                )
                 return text
             except ProviderError as exc:
                 last_error = exc
-                logger.warning("Text generation attempt %d/%d failed: %s", attempt, self.max_retries, exc)
-            except json.JSONDecodeError as exc:
-                last_error = ProviderError(f"Ollama returned invalid JSON: {exc}")
-                logger.warning("Text generation attempt %d/%d — JSON error: %s", attempt, self.max_retries, exc)
+                logger.warning(
+                    "Text generation attempt %d/%d failed: %s",
+                    attempt,
+                    self.max_retries,
+                    exc,
+                )
+                # Repeating a long timed-out request usually makes the full
+                # pipeline slower without improving the chance of success.
+                if "timed out" in str(exc).lower():
+                    break
 
-        raise last_error  # type: ignore[misc]
+        if last_error is not None:
+            raise last_error
+        raise ProviderError("Ollama text generation failed without a response.")
 
     def generate_structured(
         self,
@@ -134,99 +191,87 @@ class LocalLLMProvider(LLMProvider):
         system_prompt: Optional[str] = None,
         **kwargs: Any,
     ) -> T:
-        """
-        Generate a Pydantic-validated object using Ollama's JSON format mode.
-        think=false suppresses Qwen 3's reasoning preamble.
-        Residual <think> blocks are stripped before JSON parsing.
-        Malformed or invalid responses are retried up to max_retries times.
-        """
-        # Build a human-readable field description instead of the raw JSON Schema,
-        # which Qwen 3 sometimes echoes back rather than populating.
-        props = schema.model_json_schema().get("properties", {})
-        required_fields = schema.model_json_schema().get("required", [])
+        """Generate and validate a structured Pydantic object using Ollama JSON mode."""
+        if not isinstance(prompt, str) or not prompt.strip():
+            raise ValueError("prompt must be a non-empty string.")
+
+        schema_json = schema.model_json_schema()
+        properties = schema_json.get("properties", {})
+        required_fields = schema_json.get("required", [])
         field_lines = "\n".join(
-            f'  "{f}": <{props.get(f, {}).get("type", "string")}>'
-            for f in required_fields
+            f'  "{field}": <{properties.get(field, {}).get("type", "string")}>'
+            for field in required_fields
         )
-        sys_prompt = (
-            system_prompt
-            or (
-                "You are a precise academic assistant. "
-                "Output ONLY a valid JSON object with these exact keys filled in. "
-                "Do not output a schema. Do not use markdown. "
-                "Fill every key with an actual value.\n\n"
-                f"Required output format:\n{{\n{field_lines}\n}}"
-            )
+        effective_system_prompt = system_prompt or (
+            "You are a precise academic assistant. Output ONLY one valid JSON object "
+            "with the requested keys populated using actual values. Do not output "
+            "a schema or Markdown.\n\n"
+            f"Required keys and types:\n{{\n{field_lines}\n}}"
         )
+
         endpoint = f"{self.base_url}/api/generate"
-        payload: dict = {
-            "model": self.model_name,
-            "prompt": prompt,
-            "system": sys_prompt,
-            "format": "json",
-            "stream": False,
-            "think": False,  # suppress Qwen 3 reasoning blocks
-            "options": {"temperature": kwargs.get("temperature", 0.2)},
-        }
+        payload = self._base_payload(kwargs)
+        payload.update(
+            {
+                "prompt": prompt,
+                "system": effective_system_prompt,
+                "format": "json",
+                "options": _generation_options(
+                    kwargs,
+                    default_num_predict=512,
+                    default_temperature=0.2,
+                ),
+            }
+        )
 
         last_error: Optional[Exception] = None
         for attempt in range(1, self.max_retries + 1):
             try:
                 result = _http_post(endpoint, payload, self.timeout)
-                raw = result.get("response", "").strip()
+                raw = _strip_think_blocks(
+                    str(result.get("response", "") or "").strip()
+                )
                 if not raw:
                     raise ProviderError("Ollama returned an empty structured response.")
-                # Strip <think>…</think> blocks (defensive — Qwen 3 with format:json
-                # doesn't emit them, but guard against future model changes)
-                raw = _strip_think_blocks(raw)
-                # Strip markdown fences if model wrapped the JSON
                 if raw.startswith("```"):
-                    parts = raw.split("```")
-                    raw = parts[1] if len(parts) > 1 else raw
-                    if raw.startswith("json"):
-                        raw = raw[4:]
-                raw = raw.strip()
-                if not raw:
-                    raise ProviderError("Response was empty after cleaning.")
-                parsed_dict = json.loads(raw)
-                # Recovery: if Qwen returned a schema-wrapper object instead of an
-                # instance, try to extract from known wrapper keys.
-                if "properties" in parsed_dict and not any(
-                    k in parsed_dict for k in schema.model_fields
+                    raw = raw.strip("`").strip()
+                    if raw[:4].lower() == "json":
+                        raw = raw[4:].strip()
+
+                parsed = json.loads(raw)
+                if "properties" in parsed and not any(
+                    key in parsed for key in schema.model_fields
                 ):
                     raise ProviderError(
                         "Model returned a schema description instead of a data instance."
                     )
-                return schema.model_validate(parsed_dict)
-            except (ProviderError, json.JSONDecodeError) as exc:
+                return schema.model_validate(parsed)
+            except (ProviderError, json.JSONDecodeError, ValidationError) as exc:
                 last_error = ProviderError(str(exc))
                 logger.warning(
-                    "Structured generation attempt %d/%d failed: %s", attempt, self.max_retries, exc
+                    "Structured generation attempt %d/%d failed for %s: %s",
+                    attempt,
+                    self.max_retries,
+                    schema.__name__,
+                    exc,
                 )
-            except ValidationError as exc:
-                last_error = ProviderError(
-                    f"Schema validation failed after Ollama response: {exc}"
-                )
-                logger.warning(
-                    "Structured generation attempt %d/%d — schema mismatch: %s",
-                    attempt, self.max_retries, exc,
-                )
+                if "timed out" in str(exc).lower():
+                    break
 
         raise ProviderError(
-            f"LocalLLMProvider failed to produce valid structured output for "
-            f"schema '{schema.__name__}' after {self.max_retries} attempts: {last_error}"
+            f"LocalLLMProvider could not produce valid output for schema "
+            f"'{schema.__name__}' after {self.max_retries} attempt(s): {last_error}"
         )
 
     def is_available(self) -> bool:
-        """Return True if Ollama is running and the configured model is present."""
+        """Return whether Ollama is reachable and the configured model is installed."""
         try:
             endpoint = f"{self.base_url}/api/tags"
-            req = urllib.request.Request(endpoint)
-            with urllib.request.urlopen(req, timeout=5.0) as resp:
-                data = json.loads(resp.read().decode("utf-8"))
-            models = [m.get("name", "") for m in data.get("models", [])]
-            # Match on the base name without tag suffix for convenience
-            base = self.model_name.split(":")[0]
-            return any(base in m for m in models)
+            request = urllib.request.Request(endpoint, method="GET")
+            with urllib.request.urlopen(request, timeout=5.0) as response:
+                data = json.loads(response.read().decode("utf-8"))
+            model_names = [item.get("name", "") for item in data.get("models", [])]
+            base_name = self.model_name.split(":", 1)[0]
+            return any(base_name in name for name in model_names)
         except Exception:
             return False

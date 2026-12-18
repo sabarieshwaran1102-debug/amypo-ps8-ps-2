@@ -37,3 +37,9 @@ Thumbs.db
 
 # Generated evaluation reports
 /data/evaluation_report.json
+# Local ChromaDB databases
+/data/chroma/
+/data/chroma_test/
+/data/chroma_knowledge_test/
+# Persistent AMYPO RAG knowledge database
+/data/chroma/
