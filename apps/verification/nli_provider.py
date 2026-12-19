@@ -13,6 +13,7 @@ from __future__ import annotations
 import math
 import os
 import re
+import threading
 from dataclasses import dataclass
 from typing import Any, Mapping, Protocol
 
@@ -194,6 +195,7 @@ class TransformersNLIProvider:
         self._model: Any = None
         self._torch: Any = None
         self._load_error: str | None = None
+        self._load_lock = threading.Lock()
 
     @property
     def loaded(self) -> bool:
@@ -202,34 +204,37 @@ class TransformersNLIProvider:
     def _load(self) -> bool:
         if self.loaded:
             return True
-        if self._load_error is not None:
-            return False
-        try:
-            import torch
-            from transformers import AutoModelForSequenceClassification, AutoTokenizer
+        with self._load_lock:
+            if self.loaded:
+                return True
+            if self._load_error is not None:
+                return False
+            try:
+                import torch
+                from transformers import AutoModelForSequenceClassification, AutoTokenizer
 
-            self._torch = torch
-            self._tokenizer = AutoTokenizer.from_pretrained(
-                self.model_name,
-                local_files_only=self.local_files_only,
-            )
-            self._model = AutoModelForSequenceClassification.from_pretrained(
-                self.model_name,
-                local_files_only=self.local_files_only,
-            )
-            self._validated_label_mapping(self._model)
-            self._model.eval()
-            return True
-        except NLIProviderConfigurationError as exc:
-            self._load_error = f"NLI provider configuration error: {exc}"
-            self._tokenizer = None
-            self._model = None
-            return False
-        except Exception as exc:
-            self._load_error = f"Could not load local NLI model {self.model_name!r}: {exc}"
-            self._tokenizer = None
-            self._model = None
-            return False
+                self._torch = torch
+                self._tokenizer = AutoTokenizer.from_pretrained(
+                    self.model_name,
+                    local_files_only=self.local_files_only,
+                )
+                self._model = AutoModelForSequenceClassification.from_pretrained(
+                    self.model_name,
+                    local_files_only=self.local_files_only,
+                )
+                self._validated_label_mapping(self._model)
+                self._model.eval()
+                return True
+            except NLIProviderConfigurationError as exc:
+                self._load_error = f"NLI provider configuration error: {exc}"
+                self._tokenizer = None
+                self._model = None
+                return False
+            except Exception as exc:
+                self._load_error = f"Could not load local NLI model {self.model_name!r}: {exc}"
+                self._tokenizer = None
+                self._model = None
+                return False
 
     @classmethod
     def _validated_label_mapping(cls, model: Any) -> dict[int, str]:
@@ -355,10 +360,28 @@ class FallbackNLIProvider:
         return primary_result
 
 
-def get_nli_provider(*, allow_deterministic_fallback: bool = True) -> NLIProvider:
-    """Create the optional provider without loading a model or making a request."""
+_NLI_PROVIDER_LOCK = threading.Lock()
+_CACHED_NLI_PROVIDERS: dict[tuple[str, bool], TransformersNLIProvider] = {}
 
-    primary = TransformersNLIProvider()
+
+def get_nli_provider(*, allow_deterministic_fallback: bool = True) -> NLIProvider:
+    """Return a cached optional provider without eagerly loading weights."""
+
+    model_name = os.getenv("AMYPO_NLI_MODEL", "cross-encoder/nli-deberta-v3-small")
+    local_files_only = os.getenv("AMYPO_NLI_LOCAL_FILES_ONLY", "1").lower() not in {
+        "0",
+        "false",
+        "no",
+    }
+    cache_key = (model_name, local_files_only)
+    with _NLI_PROVIDER_LOCK:
+        primary = _CACHED_NLI_PROVIDERS.get(cache_key)
+        if primary is None:
+            primary = TransformersNLIProvider(
+                model_name=model_name,
+                local_files_only=local_files_only,
+            )
+            _CACHED_NLI_PROVIDERS[cache_key] = primary
     if allow_deterministic_fallback:
         return FallbackNLIProvider(primary, DeterministicNLIProvider())
     return primary

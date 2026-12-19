@@ -200,6 +200,87 @@ def test_repair_history_missing_candidate_is_empty_and_invalid_data_rejected():
     assert client.post("/api/v1/repairs", json={"candidate_id": "x"}).status_code == 422
 
 
+def test_matching_claim_with_additional_evidence_numbers_is_not_contradicted():
+    report = VerificationService().verify(
+        "A car travels 300 m in 15 s. Calculate velocity.",
+        "The velocity of the object is 20 m/s.",
+        evidence=[
+            {
+                "id": "ev1",
+                "metadata": {
+                    "source": "kinematics_ref.md",
+                    "text": "The velocity of the object is 20 m/s when traveling 300 m in 15 s.",
+                },
+            }
+        ],
+    )
+    assert report["claims"][0]["status"] == "supported"
+    assert report["claims"][0]["contradictions"] == []
+
+
+def test_conflicting_unit_value_with_additional_evidence_numbers_is_contradicted():
+    report = VerificationService().verify(
+        "A car travels 300 m in 15 s. Calculate velocity.",
+        "The velocity of the object is 25 m/s.",
+        evidence=[
+            {
+                "id": "ev1",
+                "metadata": {
+                    "source": "kinematics_ref.md",
+                    "text": "The velocity of the object is 20 m/s when traveling 300 m in 15 s.",
+                },
+            }
+        ],
+    )
+    assert report["claims"][0]["status"] == "contradicted"
+    assert report["claims"][0]["contradictions"][0]["type"] == "numeric"
+
+
+def test_claim_with_non_overlapping_units_is_not_falsely_contradicted():
+    report = VerificationService().verify(
+        "Calculate velocity.",
+        "The velocity of the object is 20 m/s.",
+        evidence=[
+            {
+                "id": "ev1",
+                "metadata": {
+                    "source": "kinematics_ref.md",
+                    "text": "The object traveled 300 m in 15 s.",
+                },
+            }
+        ],
+    )
+    assert report["claims"][0]["contradictions"] == []
+
+
+def test_unit_extraction_respects_word_boundaries():
+    claims = extract_atomic_claims("The velocity of the object is 20 m/s.")
+    assert claims[0].units == ("m/s",)
+
+    triangle_claims = extract_atomic_claims("A triangle has 3 sides.")
+    assert triangle_claims[0].units == ()
+
+
+def test_verification_reviews_route_not_shadowed():
+    client = TestClient(app)
+    res = client.get("/api/v1/verification/reviews")
+    assert res.status_code == 200
+    body = res.json()
+    assert "reviews" in body
+    assert isinstance(body["reviews"], list)
+
+
+def test_nli_provider_instance_is_cached(monkeypatch):
+    from apps.verification.nli_provider import get_nli_provider, _CACHED_NLI_PROVIDERS
+
+    monkeypatch.setenv("AMYPO_NLI_MODEL", "cross-encoder/nli-deberta-v3-small")
+    monkeypatch.setenv("AMYPO_NLI_LOCAL_FILES_ONLY", "1")
+    _CACHED_NLI_PROVIDERS.clear()
+    first = get_nli_provider(allow_deterministic_fallback=False)
+    second = get_nli_provider(allow_deterministic_fallback=False)
+    assert first is second
+
+
 def test_evaluation_uses_numeric_tolerance_and_reference_context():
     client = TestClient(app)
     response = client.post("/api/v1/evaluate", json={

@@ -70,6 +70,7 @@ from apps.orchestrator.interfaces import OrchestratorInterface
 from apps.orchestrator.integration import attach_generation_integration_record
 from apps.generator.ranking import rank_candidates
 from apps.generator.selection import select_diverse
+from apps.generator.question_type_generator import format_variation_for_question_type
 
 
 logger = logging.getLogger("amypo.orchestrator.agent")
@@ -135,6 +136,7 @@ class MasterAgent(OrchestratorInterface):
     def orchestrate_generation(
         self,
         request: GenerationRequest,
+        question_type: str = "quantitative",
     ) -> Tuple[
         GenerationResponse,
         GenerationMetrics,
@@ -265,6 +267,7 @@ class MasterAgent(OrchestratorInterface):
 
         accepted_variations: List[QuestionVariation] = []
         review_items: List[ReviewItem] = []
+        blueprints_by_id: dict[str, VariationBlueprint] = {}
 
         total_generated = 0
         total_duplicates = 0
@@ -349,7 +352,9 @@ class MasterAgent(OrchestratorInterface):
             total_generated += len(raw_candidates)
             current_attempt += 1
 
-            for candidate in raw_candidates:
+            for idx, candidate in enumerate(raw_candidates):
+                if idx < len(blueprints):
+                    blueprints_by_id[candidate.id] = blueprints[idx]
                 integration_record = attach_generation_integration_record(
                     candidate,
                     generation_run_id=generation_run_id,
@@ -504,14 +509,21 @@ class MasterAgent(OrchestratorInterface):
 
                         total_low_confidence += 1
 
+                        reasons_text = "; ".join(
+                            str(r).strip() for r in (val_result.reasons or []) if str(r).strip()
+                        )
+                        if reasons_text.startswith("Difficulty shift flag:"):
+                            review_reason = reasons_text
+                        elif reasons_text:
+                            review_reason = f"Difficulty shift flag: {reasons_text}"
+                        else:
+                            review_reason = "Difficulty shift flag"
+
                         review_items.append(
                             ReviewItem(
                                 id=str(uuid4()),
                                 variation=candidate,
-                                reason=(
-                                    "Difficulty shift flag: "
-                                    f"{val_result.reasons}"
-                                ),
+                                reason=review_reason,
                                 confidence_score=0.75,
                                 status="pending",
                             )
@@ -569,14 +581,25 @@ class MasterAgent(OrchestratorInterface):
         selected_meta, excluded_meta = select_diverse(selection_input, target_count)
         selected_ids = {item["id"] for item in selected_meta}
         selected_variations = [v for v in accepted_variations if v.id in selected_ids]
-        response_variations = [
-            VariationOutput(
-                question=variation.question,
-                answer_key=variation.answer_key,
+        qt = (question_type or "quantitative").strip().lower()
+        response_variations = []
+        for variation in selected_variations[:target_count]:
+            q_text, a_text = format_variation_for_question_type(
+                question_text=variation.question,
+                answer_key_text=variation.answer_key,
                 difficulty=variation.difficulty,
+                question_type=qt,
+                domain=variation.domain or request.domain,
+                blueprint=blueprints_by_id.get(variation.id),
+                learning_objective=variation.learning_objective or analysis.learning_objective,
             )
-            for variation in selected_variations[:target_count]
-        ]
+            response_variations.append(
+                VariationOutput(
+                    question=q_text,
+                    answer_key=a_text,
+                    difficulty=variation.difficulty,
+                )
+            )
 
         response = GenerationResponse(
             variations=response_variations,

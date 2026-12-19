@@ -167,17 +167,17 @@ def verification_history(
     return {"items": reports, "page": page, "page_size": page_size, "total": total, "pages": (total + page_size - 1) // page_size}
 
 
+@router.get("/verification/reviews", status_code=200)
+def list_verification_reviews(repository: VerificationRepository = Depends(get_verification_repository)):
+    return {"reviews": repository.list_pending_reviews()}
+
+
 @router.get("/verification/{verification_id}", status_code=200)
 def get_verification(verification_id: str, repository: VerificationRepository = Depends(get_verification_repository)):
     report = repository.get_report(verification_id)
     if report is None:
         raise HTTPException(status_code=404, detail="Verification report not found.")
     return report
-
-
-@router.get("/verification/reviews", status_code=200)
-def list_verification_reviews(repository: VerificationRepository = Depends(get_verification_repository)):
-    return {"reviews": repository.list_pending_reviews()}
 
 
 @router.patch("/verification/reviews/{claim_id}", status_code=200)
@@ -318,10 +318,21 @@ def generate_variations(
     # Normalise domain to canonical name
     request = request.model_copy(update={"domain": resolved_domain})
 
-    qt = (question_type or "quantitative").lower()
+    allowed_question_types = {"quantitative", "mcq", "fill_blank", "coding", "descriptive"}
+    qt = (question_type or "quantitative").strip().lower()
+    if qt not in allowed_question_types:
+        raise HTTPException(
+            status_code=422,
+            detail=f"question_type must be one of: {', '.join(sorted(allowed_question_types))}",
+        )
 
     try:
-        response, metrics, review_items = orchestrator.orchestrate_generation(request)
+        if qt == "quantitative":
+            response, metrics, review_items = orchestrator.orchestrate_generation(request)
+        else:
+            response, metrics, review_items = orchestrator.orchestrate_generation(
+                request, question_type=qt
+            )
         repository.save_run(
             request=request,
             response=response,

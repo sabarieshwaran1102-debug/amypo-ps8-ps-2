@@ -26,6 +26,7 @@ from apps.evaluator.interfaces import VariationEvaluator, DuplicateDetector
 from apps.orchestrator.interfaces import OrchestratorInterface
 from apps.generator.ranking import rank_candidates
 from apps.generator.selection import select_diverse
+from apps.generator.question_type_generator import format_variation_for_question_type
 
 logger = logging.getLogger("amigo.orchestrator")
 
@@ -54,7 +55,7 @@ class GenerationOrchestrator(OrchestratorInterface):
         self.max_regeneration_attempts = max_regeneration_attempts
 
     def orchestrate_generation(
-        self, request: GenerationRequest
+        self, request: GenerationRequest, question_type: str = "quantitative"
     ) -> Tuple[GenerationResponse, GenerationMetrics, List[ReviewItem]]:
         start_time = time.time()
         provider_name = settings.llm_provider
@@ -189,14 +190,24 @@ class GenerationOrchestrator(OrchestratorInterface):
         selected_meta, excluded_meta = select_diverse(selection_input, target_count)
         selected_ids = {item["id"] for item in selected_meta}
         accepted_variations = [v for v in accepted_variations if v.id in selected_ids]
-        response_variations = [
-            VariationOutput(
-                question=v.question,
-                answer_key=v.answer_key,
-                difficulty=v.difficulty
+        qt = (question_type or "quantitative").strip().lower()
+        response_variations = []
+        for v in accepted_variations[:target_count]:
+            q_text, a_text = format_variation_for_question_type(
+                question_text=v.question,
+                answer_key_text=v.answer_key,
+                difficulty=v.difficulty,
+                question_type=qt,
+                domain=v.domain or request.domain,
+                learning_objective=v.learning_objective,
             )
-            for v in accepted_variations[:target_count]
-        ]
+            response_variations.append(
+                VariationOutput(
+                    question=q_text,
+                    answer_key=a_text,
+                    difficulty=v.difficulty,
+                )
+            )
 
         response = GenerationResponse(
             variations=response_variations,

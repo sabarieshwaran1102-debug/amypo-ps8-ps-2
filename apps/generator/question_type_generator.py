@@ -280,3 +280,93 @@ class QuestionTypeGenerator:
         target = bp.target_variable
         # Build a statement form: "The <target_variable> of the <scenario> is ___."
         return f"The {target} of the {bp.scenario} is ___. ({question_text})"
+
+
+def format_variation_for_question_type(
+    question_text: str,
+    answer_key_text: str,
+    difficulty: float,
+    question_type: str,
+    domain: str = "Physics",
+    blueprint: Optional[VariationBlueprint] = None,
+    learning_objective: Optional[str] = None,
+) -> tuple[str, str]:
+    """Convert a solved quantitative variation into the requested question format."""
+
+    qt = (question_type or "quantitative").strip().lower()
+    if qt == "quantitative":
+        return question_text, answer_key_text
+
+    # Split "answer\nExplanation: ..." cleanly so distractors use only the answer value.
+    if "\nExplanation:" in answer_key_text:
+        ans_value, explanation = answer_key_text.split("\nExplanation:", 1)
+        ans_value = ans_value.strip()
+        explanation = explanation.strip()
+    elif "\n" in answer_key_text:
+        ans_value, explanation = answer_key_text.split("\n", 1)
+        ans_value = ans_value.strip()
+        explanation = explanation.strip()
+    else:
+        ans_value = answer_key_text.strip()
+        explanation = None
+
+    bp = blueprint or VariationBlueprint(
+        domain=domain or "General",
+        topic=domain or "Core Principles",
+        learning_objective=learning_objective or f"Apply {domain} principles accurately.",
+        formula="result = value",
+        scenario="problem scenario",
+        target_variable="result",
+        known_variables={},
+    )
+    ak = AnswerKey(
+        question_text=question_text,
+        answer_text=ans_value or answer_key_text,
+        explanation=explanation,
+    )
+    qtg = QuestionTypeGenerator()
+
+    if qt == "mcq":
+        mcq = qtg.make_mcq(bp, ak, domain=domain, difficulty=difficulty)
+        options_block = "\n".join(f"{opt.label}. {opt.text}" for opt in mcq.options)
+        formatted_q = f"{mcq.question}\n{options_block}"
+        formatted_a = mcq.answer_key
+        if mcq.explanation:
+            formatted_a = f"{formatted_a}\nExplanation: {mcq.explanation}"
+        return formatted_q, formatted_a
+
+    if qt == "fill_blank":
+        fb = qtg.make_fill_blank(bp, ak, domain=domain, difficulty=difficulty)
+        formatted_a = fb.answer_key
+        if fb.acceptable_answers:
+            formatted_a = f"{formatted_a}\nAcceptable: {'; '.join(fb.acceptable_answers)}"
+        if fb.explanation:
+            formatted_a = f"{formatted_a}\nExplanation: {fb.explanation}"
+        return fb.question, formatted_a
+
+    if qt == "coding":
+        cq = qtg.make_coding(bp, ak, domain=domain, difficulty=difficulty)
+        parts = [cq.question, f"Signature: {cq.function_signature}"]
+        if cq.constraints:
+            parts.append("Constraints: " + "; ".join(cq.constraints))
+        formatted_q = "\n".join(parts)
+        ans_parts = [cq.answer_key.strip()]
+        if cq.test_cases:
+            tests = "; ".join(f"{tc.input} -> {tc.expected_output}" for tc in cq.test_cases)
+            ans_parts.append(f"Test cases: {tests}")
+        if cq.explanation:
+            ans_parts.append(f"Explanation: {cq.explanation}")
+        return formatted_q, "\n".join(ans_parts)
+
+    if qt == "descriptive":
+        dq = qtg.make_descriptive(bp, ak, domain=domain, difficulty=difficulty)
+        formatted_q = f"{dq.question}\nWord limit: {dq.word_limit} words."
+        ans_parts = [dq.answer_key]
+        if dq.rubric:
+            rubric_text = "; ".join(f"{r.criterion} ({r.max_marks} marks)" for r in dq.rubric)
+            ans_parts.append(f"Rubric: {rubric_text}")
+        if dq.explanation:
+            ans_parts.append(f"Explanation: {dq.explanation}")
+        return formatted_q, "\n".join(ans_parts)
+
+    return question_text, answer_key_text

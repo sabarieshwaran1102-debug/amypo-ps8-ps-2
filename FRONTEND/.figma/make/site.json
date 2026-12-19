@@ -1,5 +1,6 @@
 {
-  "description": "Helps educators generate, validate, review, and export varied academic questions and assessments with quality checks and difficulty controls.",
+  "title": "AMYPO — Learning Intelligence",
+  "description": "Premium academic question iteration, variation generation, assessment building, and evidence-grounded verification workspace.",
   "robots": {
     "index": false
   },

@@ -30,7 +30,9 @@ class AtomicClaim:
 
 
 _NUMBER = r"[-+]?\d+(?:\.\d+)?(?:e[-+]?\d+)?"
-_UNIT = r"(?:m/s|km/h|kg|g|mol|V|A|Ω|ohm(?:s)?|%|N|J|W|Hz|cm(?:\^\d+)?)"
+_UNIT_PATTERN = re.compile(
+    rf"{_NUMBER}\s*(?P<unit>(?i:m/s|km/h|kg|mol|ohms?|hz|cm(?:\^\d+)?)|g|V|A|Ω|%|N|J|W)(?![a-zA-Z])"
+)
 
 
 def extract_atomic_claims(answer: str) -> list[AtomicClaim]:
@@ -44,7 +46,7 @@ def extract_atomic_claims(answer: str) -> list[AtomicClaim]:
             if not value:
                 continue
             numbers = tuple(re.findall(_NUMBER, value, flags=re.I))
-            units = tuple(re.findall(_UNIT, value, flags=re.I))
+            units = tuple(match.group("unit") for match in _UNIT_PATTERN.finditer(value))
             citations = tuple(re.findall(r"(?:\[[^\]]+\]|(?:source|document|chunk|page)\s*[:#][\w./-]+)", value, flags=re.I))
             lowered = value.casefold()
             comparison = next((op for op in ("greater than", "less than", "equal to", ">=", "<=", "=", ">", "<") if op in lowered), None)

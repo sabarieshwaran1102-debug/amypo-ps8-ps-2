@@ -92,3 +92,41 @@ def test_generate_endpoint_invalid_request():
     }
     response_ic = client.post("/api/v1/generate", json=payload_invalid_count)
     assert response_ic.status_code == 422
+
+
+def test_generate_endpoint_propagates_all_question_types():
+    base = {
+        "seed_question": "A car travels 300 m in 15 seconds. Calculate its velocity.",
+        "domain": "Physics",
+        "count": 2,
+    }
+
+    mcq = client.post("/api/v1/generate?question_type=mcq", json=base)
+    assert mcq.status_code == 200
+    mcq_q = mcq.json()["variations"][0]["question"]
+    assert all(marker in mcq_q for marker in ("A. ", "B. ", "C. ", "D. "))
+    assert mcq.json()["variations"][0]["answer_key"].splitlines()[0].strip() in {"A", "B", "C", "D"}
+
+    fb = client.post("/api/v1/generate?question_type=fill_blank", json=base)
+    assert fb.status_code == 200
+    assert "___" in fb.json()["variations"][0]["question"]
+
+    coding = client.post("/api/v1/generate?question_type=coding", json=base)
+    assert coding.status_code == 200
+    coding_item = coding.json()["variations"][0]
+    assert "Signature:" in coding_item["question"]
+    assert "def " in coding_item["answer_key"]
+
+    desc = client.post("/api/v1/generate?question_type=descriptive", json=base)
+    assert desc.status_code == 200
+    desc_item = desc.json()["variations"][0]
+    assert "Word limit:" in desc_item["question"]
+    assert "Rubric:" in desc_item["answer_key"]
+
+    quant = client.post("/api/v1/generate?question_type=quantitative", json=base)
+    assert quant.status_code == 200
+    assert "A. " not in quant.json()["variations"][0]["question"]
+    assert "___" not in quant.json()["variations"][0]["question"]
+
+    invalid = client.post("/api/v1/generate?question_type=unknown_type", json=base)
+    assert invalid.status_code == 422

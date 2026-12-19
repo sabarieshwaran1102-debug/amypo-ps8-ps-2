@@ -14,7 +14,7 @@ class OrchestratorInterface(ABC):
 
     @abstractmethod
     def orchestrate_generation(
-        self, request: GenerationRequest
+        self, request: GenerationRequest, question_type: str = "quantitative"
     ) -> Tuple[GenerationResponse, GenerationMetrics, List[ReviewItem]]:
         """Run complete generation pipeline for a seed question request."""
         pass
