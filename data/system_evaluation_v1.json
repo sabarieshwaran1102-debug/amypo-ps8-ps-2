@@ -1,0 +1,93 @@
+{
+  "dataset_id": "amypo-ps8-rag-ps2-system-v1",
+  "version": 1,
+  "description": "Fixed five-domain smoke and integration baseline for the complete PS8-RAG-PS2 workflow. References are evaluation labels and are not supplied to question generation or PS2 verification.",
+  "expected_status_vocabulary": ["supported", "contradicted", "unsupported", "insufficient_evidence", "requires_human_review"],
+  "examples": [
+    {
+      "id": "math-triangle-interior-angle",
+      "domain": "Mathematics",
+      "learning_objective": "Recall and apply the interior-angle sum property for Euclidean triangles.",
+      "seed_content": "Explain a property of a Euclidean triangle.",
+      "target_difficulty": 0.5,
+      "expected_question_characteristics": {"must_include_all": ["triangle", "angles"], "must_include_any": ["sum", "interior"]},
+      "reference_answer": "The interior angles of a Euclidean triangle sum to 180 degrees.",
+      "expected_evidence": {
+        "required_chunk_ids": ["math-triangle"],
+        "relevance": {"math-triangle": 3},
+        "required_sources": ["geometry.md"],
+        "required_metadata": ["chunk_id", "document_id", "source", "title", "domain", "page", "section", "heading_hierarchy", "text"],
+        "reference_passages": [{"id": "math-triangle", "metadata": {"text": "The interior angles of a Euclidean triangle sum to 180 degrees."}}]
+      },
+      "expected_verification_outcome": "supported"
+    },
+    {
+      "id": "physics-average-velocity",
+      "domain": "Physics",
+      "learning_objective": "Explain average velocity as displacement per elapsed time.",
+      "seed_content": "Explain the definition of velocity.",
+      "target_difficulty": 0.5,
+      "expected_question_characteristics": {"must_include_all": ["velocity"], "must_include_any": ["displacement", "time"]},
+      "reference_answer": "Average velocity is displacement divided by elapsed time.",
+      "expected_evidence": {
+        "required_chunk_ids": ["physics-velocity"],
+        "relevance": {"physics-velocity": 3},
+        "required_sources": ["kinematics.md"],
+        "required_metadata": ["chunk_id", "document_id", "source", "title", "domain", "page", "section", "heading_hierarchy", "text"],
+        "reference_passages": [{"id": "physics-velocity", "metadata": {"text": "Average velocity is displacement divided by elapsed time."}}]
+      },
+      "expected_verification_outcome": "supported"
+    },
+    {
+      "id": "ee-ohms-law",
+      "domain": "Electrical Engineering",
+      "learning_objective": "State Ohm's law and identify the voltage, current, and resistance relationship.",
+      "seed_content": "Explain the relationship in Ohm's law.",
+      "target_difficulty": 0.5,
+      "expected_question_characteristics": {"must_include_all": ["ohm"], "must_include_any": ["voltage", "current", "resistance"]},
+      "reference_answer": "Ohm's law states that voltage equals current multiplied by resistance.",
+      "expected_evidence": {
+        "required_chunk_ids": ["ee-ohms-law"],
+        "relevance": {"ee-ohms-law": 3},
+        "required_sources": ["circuits.md"],
+        "required_metadata": ["chunk_id", "document_id", "source", "title", "domain", "page", "section", "heading_hierarchy", "text"],
+        "reference_passages": [{"id": "ee-ohms-law", "metadata": {"text": "Ohm's law states that voltage equals current multiplied by resistance."}}]
+      },
+      "expected_verification_outcome": "supported"
+    },
+    {
+      "id": "chem-water-composition",
+      "domain": "Chemistry",
+      "learning_objective": "Identify the elemental composition of a water molecule.",
+      "seed_content": "Describe the composition of a water molecule.",
+      "target_difficulty": 0.5,
+      "expected_question_characteristics": {"must_include_all": ["water", "molecule"], "must_include_any": ["hydrogen", "oxygen", "atoms"]},
+      "reference_answer": "A water molecule contains two hydrogen atoms and one oxygen atom.",
+      "expected_evidence": {
+        "required_chunk_ids": ["chem-water"],
+        "relevance": {"chem-water": 3},
+        "required_sources": ["molecular-structure.md"],
+        "required_metadata": ["chunk_id", "document_id", "source", "title", "domain", "page", "section", "heading_hierarchy", "text"],
+        "reference_passages": [{"id": "chem-water", "metadata": {"text": "A water molecule contains two hydrogen atoms and one oxygen atom."}}]
+      },
+      "expected_verification_outcome": "supported"
+    },
+    {
+      "id": "cs-binary-search-complexity",
+      "domain": "Computer Science",
+      "learning_objective": "Recall the time complexity of binary search on sorted data.",
+      "seed_content": "Explain binary search complexity.",
+      "target_difficulty": 0.5,
+      "expected_question_characteristics": {"must_include_all": ["binary", "search"], "must_include_any": ["sorted", "complexity", "time"]},
+      "reference_answer": "Binary search on a sorted array has O(log n) time complexity.",
+      "expected_evidence": {
+        "required_chunk_ids": ["cs-binary-search"],
+        "relevance": {"cs-binary-search": 3},
+        "required_sources": ["search-algorithms.md"],
+        "required_metadata": ["chunk_id", "document_id", "source", "title", "domain", "page", "section", "heading_hierarchy", "text"],
+        "reference_passages": [{"id": "cs-binary-search", "metadata": {"text": "Binary search on a sorted array has O(log n) time complexity."}}]
+      },
+      "expected_verification_outcome": "supported"
+    }
+  ]
+}

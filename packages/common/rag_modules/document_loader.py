@@ -29,6 +29,8 @@ import hashlib
 import json
 import logging
 import re
+import zipfile
+from xml.etree import ElementTree
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -44,6 +46,7 @@ SUPPORTED_EXTENSIONS = {
     ".markdown",
     ".txt",
     ".json",
+    ".docx",
 }
 
 
@@ -281,6 +284,9 @@ class DocumentLoader:
         elif extension in {".md", ".markdown", ".txt"}:
             documents = self._load_text(path, domain)
 
+        elif extension == ".docx":
+            documents = self._load_docx(path, domain)
+
         else:
             raise ValueError(
                 f"No loader available for: {extension}"
@@ -293,6 +299,30 @@ class DocumentLoader:
         )
 
         return documents
+
+    def _load_docx(self, path: Path, domain: Optional[str]) -> list[LoadedDocument]:
+        """Extract DOCX paragraphs and table text without requiring a new dependency."""
+        try:
+            with zipfile.ZipFile(path) as archive:
+                xml = archive.read("word/document.xml")
+            root = ElementTree.fromstring(xml)
+        except Exception as exc:
+            raise ValueError(f"Could not read DOCX {path.name}: {exc}") from exc
+        ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
+        blocks = []
+        for paragraph in root.findall(".//w:body/w:p", ns):
+            text = "".join(node.text or "" for node in paragraph.findall(".//w:t", ns)).strip()
+            if text:
+                blocks.append(text)
+        for table in root.findall(".//w:tbl", ns):
+            rows = []
+            for row in table.findall(".//w:tr", ns):
+                rows.append(" | ".join("".join(node.text or "" for node in cell.findall(".//w:t", ns)).strip() for cell in row.findall(".//w:tc", ns)))
+            if rows:
+                blocks.append("\n".join(rows))
+        if not blocks:
+            return []
+        return [self._create_document("\n\n".join(blocks), path, domain)]
 
     # ---------------------------------------------------------
     # PDF LOADER

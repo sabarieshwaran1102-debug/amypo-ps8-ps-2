@@ -31,9 +31,178 @@ from packages.schemas.models import (
 )
 from apps.orchestrator.interfaces import OrchestratorInterface
 from apps.api.repository import GenerationRepository
-from apps.api.dependencies import get_orchestrator, get_repository
+from apps.api.dependencies import get_orchestrator, get_repository, get_verification_repository, get_repair_repository
+from apps.api.repository import VerificationRepository, RepairRepository
+from apps.verification.service import VerificationService
+from apps.verification.consistency import compare_samples, compare_samples_semantic
+from apps.verification.evaluation import answer_relevance, context_precision, context_recall, answer_correctness
 
 router = APIRouter(prefix="/api/v1", tags=["AMIGO PS8"])
+
+
+class VerificationRequest(BaseModel):
+    question: str = Field(..., min_length=1)
+    answer: str = Field(..., min_length=1)
+    domain: Optional[str] = None
+    evidence: Optional[List[dict]] = None
+    samples: Optional[List[str]] = Field(default=None, min_length=2, max_length=10)
+    semantic_consistency: bool = False
+    allow_deterministic_nli_fallback: bool = True
+    top_k: int = Field(default=5, ge=1, le=20)
+
+
+class EvaluationRequest(BaseModel):
+    question: str = Field(..., min_length=1)
+    answer: str = Field(..., min_length=1)
+    reference_answer: Optional[str] = None
+    evidence: List[dict] = Field(default_factory=list)
+    reference_evidence: Optional[List[dict]] = None
+    domain: Optional[str] = None
+
+
+class ConsistencyRequest(BaseModel):
+    samples: List[str] = Field(..., min_length=2, max_length=10)
+    semantic: bool = False
+    allow_deterministic_nli_fallback: bool = True
+
+
+class VerificationReviewRequest(BaseModel):
+    decision: str = Field(..., pattern="^(approved|rejected|corrected)$")
+    notes: Optional[str] = Field(default=None, max_length=2000)
+
+class RepairRequest(BaseModel):
+    candidate_id: str = Field(..., min_length=1)
+    generation_job_id: Optional[str] = None
+    original_question: str = Field(..., min_length=1)
+    original_answer: str = Field(..., min_length=1)
+    failed_validation: str = Field(..., min_length=1)
+    failure_explanation: str = Field(..., min_length=1)
+    affected_dimension: Optional[str] = None
+    repair_strategy: str = Field(..., min_length=1)
+    repaired_question: Optional[str] = None
+    repaired_answer: Optional[str] = None
+    attempt_number: int = Field(..., ge=1)
+    validation_result: Optional[dict] = None
+
+
+@router.post("/verify", status_code=200)
+def verify_response(request: VerificationRequest, repository: VerificationRepository = Depends(get_verification_repository)):
+    """Verify claims conservatively against supplied evidence.
+
+    Evidence is optional so offline clients can receive an explicit
+    insufficient-context result rather than an invented citation.
+    """
+    report = VerificationService().verify(
+        question=request.question,
+        answer=request.answer,
+        domain=request.domain,
+        evidence=request.evidence,
+        top_k=request.top_k,
+        comparison_samples=request.samples,
+        semantic_consistency=request.semantic_consistency,
+        allow_deterministic_nli_fallback=request.allow_deterministic_nli_fallback,
+    )
+    run = repository.save_report(report)
+    report["id"] = run.id
+    report["created_at"] = run.created_at.isoformat() if run.created_at else None
+    return report
+
+
+@router.post("/evaluate", status_code=200)
+def evaluate_response(request: EvaluationRequest, repository: VerificationRepository = Depends(get_verification_repository)):
+    """Return reproducible, clearly-labelled verification metrics."""
+    report = VerificationService().verify(
+        question=request.question,
+        answer=request.answer,
+        domain=request.domain,
+        evidence=request.evidence,
+    )
+    supported = [c for c in report["claims"] if c["status"] == "supported"]
+    relevance = answer_relevance(request.question, request.answer)
+    precision = context_precision(request.question, request.evidence)
+    recall = context_recall(request.reference_evidence, request.evidence)
+    correctness = answer_correctness(request.answer, request.reference_answer)
+    payload = {
+        "metrics": {
+            "faithfulness": round(len(supported) / max(1, len(report["claims"])), 4),
+            "answer_relevance": relevance["score"],
+            "context_precision": precision["score"],
+            "context_recall": recall["score"],
+            "answer_correctness": correctness["score"],
+            "citation_validity": round(sum(1 for c in report["claims"] if c.get("evidence")) / max(1, len(report["claims"])), 4),
+        },
+        "report": report,
+        "explanations": {"answer_relevance": relevance, "context_precision": precision, "context_recall": recall, "answer_correctness": correctness},
+        "limitations": ["These are deterministic benchmark metrics, not validated RAGAS probabilities."],
+    }
+    run = repository.save_report(report, metrics=payload["metrics"])
+    payload["id"] = run.id
+    payload["created_at"] = run.created_at.isoformat() if run.created_at else None
+    return payload
+
+
+@router.get("/verification/health", status_code=200)
+def verification_health():
+    return {"status": "available", "mode": "deterministic", "retrieval_configured": False}
+
+
+@router.post("/verification/consistency", status_code=200)
+def verify_consistency(request: ConsistencyRequest):
+    report = compare_samples(request.samples)
+    if request.semantic:
+        report["semantic_consistency"] = compare_samples_semantic(
+            request.samples,
+            allow_deterministic_fallback=request.allow_deterministic_nli_fallback,
+        )
+    return report
+
+
+@router.get("/verification/history", status_code=200)
+def verification_history(
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+    repository: VerificationRepository = Depends(get_verification_repository),
+):
+    reports, total = repository.list_reports(offset=(page - 1) * page_size, limit=page_size)
+    return {"items": reports, "page": page, "page_size": page_size, "total": total, "pages": (total + page_size - 1) // page_size}
+
+
+@router.get("/verification/{verification_id}", status_code=200)
+def get_verification(verification_id: str, repository: VerificationRepository = Depends(get_verification_repository)):
+    report = repository.get_report(verification_id)
+    if report is None:
+        raise HTTPException(status_code=404, detail="Verification report not found.")
+    return report
+
+
+@router.get("/verification/reviews", status_code=200)
+def list_verification_reviews(repository: VerificationRepository = Depends(get_verification_repository)):
+    return {"reviews": repository.list_pending_reviews()}
+
+
+@router.patch("/verification/reviews/{claim_id}", status_code=200)
+def review_verification_claim(claim_id: str, request: VerificationReviewRequest, repository: VerificationRepository = Depends(get_verification_repository)):
+    result = repository.review_claim(claim_id, request.decision, request.notes)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Verification claim not found.")
+    return result
+
+
+@router.get("/verification/reviews/{claim_id}/history", status_code=200)
+def verification_review_history(claim_id: str, repository: VerificationRepository = Depends(get_verification_repository)):
+    if repository.get_claim(claim_id) is None:
+        raise HTTPException(status_code=404, detail="Verification claim not found.")
+    return {"history": repository.review_history(claim_id)}
+
+@router.post("/repairs", status_code=201)
+def save_repair(request: RepairRequest, repository: RepairRepository = Depends(get_repair_repository)):
+    payload = request.model_dump(exclude={"validation_result"})
+    payload["validation_result_json"] = json.dumps(request.validation_result, ensure_ascii=False) if request.validation_result is not None else None
+    return repository.serialize(repository.save(payload))
+
+@router.get("/repairs/{candidate_id}", status_code=200)
+def get_repairs(candidate_id: str, repository: RepairRepository = Depends(get_repair_repository)):
+    return {"repairs": repository.list_for_candidate(candidate_id)}
 
 # ------------------------------------------------------------------ domain list
 
@@ -159,6 +328,7 @@ def generate_variations(
             metrics=metrics,
             reviews=review_items,
             question_type=qt,
+            integration_records=getattr(orchestrator, "last_integration_records", None),
         )
         return response
     except Exception as exc:

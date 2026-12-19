@@ -87,6 +87,14 @@ class MarkdownChunker:
             ).hexdigest()
 
             metadata = dict(document.metadata)
+            headings = [
+                (match.start(), match.group(2).strip(), len(match.group(1)))
+                for match in __import__("re").finditer(r"^(#{1,6})\s+(.+)$", source_text, __import__("re").M)
+                if match.start() <= start
+            ]
+            if headings:
+                _, section, level = headings[-1]
+                metadata.update({"section": section, "section_level": level, "heading_hierarchy": [item[1] for item in headings]})
             metadata.update(
                 {
                     "document_id": document.id,

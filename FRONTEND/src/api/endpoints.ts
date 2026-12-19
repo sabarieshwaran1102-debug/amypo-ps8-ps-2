@@ -8,6 +8,7 @@ import type {
   AssessmentRequest,
   AssessmentResponse,
   ExportRow,
+  VerificationResponse, EvaluationResponse, VerificationHistoryResponse, VerificationReview,
 } from './types'
 
 const BASE = '/api/v1'
@@ -39,6 +40,23 @@ export const fetchExportCSVBlob = (runId: string) =>
 // ── Assessment ────────────────────────────────────────────────────────────────
 export const buildAssessment = (req: AssessmentRequest) =>
   post<AssessmentResponse>(`${BASE}/assessment`, req)
+
+export const verifyAnswer = (req: { question: string; answer: string; domain?: string; evidence?: unknown[] }) =>
+  post<VerificationResponse>(`${BASE}/verify`, req)
+
+export const evaluateAnswer = (req: Record<string, unknown>) =>
+  post<EvaluationResponse>(`${BASE}/evaluate`, req)
+
+export const fetchVerificationHistory = (page = 1, pageSize = 20) =>
+  get<VerificationHistoryResponse>(`${BASE}/verification/history?page=${page}&page_size=${pageSize}`)
+
+export const fetchVerificationReviews = () => get<{ reviews: VerificationReview[] }>(`${BASE}/verification/reviews`)
+
+export const reviewVerificationClaim = (id: string, decision: 'approved' | 'rejected' | 'corrected', notes?: string) =>
+  patch(`${BASE}/verification/reviews/${id}`, { decision, notes })
+
+export const saveRepair = (req: Record<string, unknown>) => post(`${BASE}/repairs`, req)
+export const fetchRepairs = (candidateId: string) => get<{ repairs: unknown[] }>(`${BASE}/repairs/${candidateId}`)
 
 // ── Dashboard stats (derived from DB via health + a small extras call) ────────
 // The backend exposes no dedicated stats endpoint, so we derive from what's

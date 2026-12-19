@@ -43,3 +43,9 @@ Thumbs.db
 /data/chroma_knowledge_test/
 # Persistent AMYPO RAG knowledge database
 /data/chroma/
+# Generated and local files
+data/*.db
+build/
+test-results/
+benchmark-60*.json
+benchmark_60_result.json

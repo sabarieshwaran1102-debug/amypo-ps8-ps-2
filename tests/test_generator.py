@@ -14,7 +14,6 @@ def test_question_parser():
     llm = MockLLMProvider()
     parser = DefaultQuestionParser(llm_provider=llm)
     seed = SeedQuestion(text="Calculate the acceleration of a 10kg mass when a force of 50N is applied.", domain="Physics")
-    
     parsed = parser.parse(seed)
     assert parsed.raw_text == seed.text
     assert parsed.domain == "Physics"

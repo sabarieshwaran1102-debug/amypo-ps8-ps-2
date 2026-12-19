@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "description": "Small source-grounded retrieval benchmark built from AMYPO knowledge-base chunks.",
+  "queries": [
+    {
+      "id": "physics-speed-001",
+      "query": "How is average speed calculated from distance and time?",
+      "domain": "Physics",
+      "relevant_ids": [
+        "6948dd9603ed05cb13ec0263c2f434731f61ed9442b2da9977dcaad1eb21762e"
+      ],
+      "relevance": {
+        "6948dd9603ed05cb13ec0263c2f434731f61ed9442b2da9977dcaad1eb21762e": 3
+      }
+    },
+    {
+      "id": "electrical-ohms-law-001",
+      "query": "What relationship does Ohm's law define between voltage, current and resistance?",
+      "domain": "Electrical Engineering",
+      "relevant_ids": [
+        "66e067585db1422c3a0d085d34f1048b42e6719d920f1e1c732dd9b576cce17f"
+      ],
+      "relevance": {
+        "66e067585db1422c3a0d085d34f1048b42e6719d920f1e1c732dd9b576cce17f": 3
+      }
+    },
+    {
+      "id": "chemistry-yield-001",
+      "query": "How is percentage yield calculated?",
+      "domain": "Chemistry",
+      "relevant_ids": [
+        "a8657f0f6bc502ff9f13d3701b1e5c9a14df295c9f24a1e5c7e78ed82645d100"
+      ],
+      "relevance": {
+        "a8657f0f6bc502ff9f13d3701b1e5c9a14df295c9f24a1e5c7e78ed82645d100": 3
+      }
+    },
+    {
+      "id": "computer-science-bigo-001",
+      "query": "What does Big-O notation describe about an algorithm?",
+      "domain": "Computer Science",
+      "relevant_ids": [
+        "282eac567ae8f008c454ac12c42a7dc525bf911d151df2109622ed15fa224951"
+      ],
+      "relevance": {
+        "282eac567ae8f008c454ac12c42a7dc525bf911d151df2109622ed15fa224951": 3
+      }
+    },
+    {
+      "id": "mathematics-ratio-001",
+      "query": "What does a ratio compare?",
+      "domain": "Mathematics",
+      "relevant_ids": [
+        "775bd1205358dd1e9cb87234eb90eb2fa76284df8f17e6772f5265ffee718d80"
+      ],
+      "relevance": {
+        "775bd1205358dd1e9cb87234eb90eb2fa76284df8f17e6772f5265ffee718d80": 3
+      }
+    }
+  ]
+}

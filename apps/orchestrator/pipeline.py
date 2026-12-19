@@ -24,6 +24,8 @@ from packages.common.config import settings
 from apps.generator.interfaces import QuestionParser, LearningObjectiveAnalyzer, VariationGenerator
 from apps.evaluator.interfaces import VariationEvaluator, DuplicateDetector
 from apps.orchestrator.interfaces import OrchestratorInterface
+from apps.generator.ranking import rank_candidates
+from apps.generator.selection import select_diverse
 
 logger = logging.getLogger("amigo.orchestrator")
 
@@ -168,6 +170,25 @@ class GenerationOrchestrator(OrchestratorInterface):
             f"answer_failures={answer_failures}"
         )
 
+        ranked = rank_candidates([
+            {
+                "candidate_id": variation.id,
+                "objective": 1.0 if variation.validation_result and variation.validation_result.objective_valid else 0.0,
+                "difficulty": variation.validation_result.difficulty_score.score if variation.validation_result else 0.0,
+                "bloom": 1.0,
+                "answer": 1.0 if variation.validation_result and variation.validation_result.answer_valid else 0.0,
+                "diversity": 1.0 - (variation.duplicate_result.similarity_score if variation.duplicate_result else 0.0),
+                "mandatory_valid": True,
+            }
+            for variation in accepted_variations
+        ])
+        order = {item.candidate_id: index for index, item in enumerate(ranked)}
+        accepted_variations.sort(key=lambda item: order.get(item.id, len(order)))
+
+        selection_input = [{"id": v.id, "question": v.question, "score": order.get(v.id, 0) / max(1, len(order)), "mandatory_valid": True} for v in accepted_variations]
+        selected_meta, excluded_meta = select_diverse(selection_input, target_count)
+        selected_ids = {item["id"] for item in selected_meta}
+        accepted_variations = [v for v in accepted_variations if v.id in selected_ids]
         response_variations = [
             VariationOutput(
                 question=v.question,
@@ -179,7 +200,8 @@ class GenerationOrchestrator(OrchestratorInterface):
 
         response = GenerationResponse(
             variations=response_variations,
-            duplicate_rate=dup_rate
+            duplicate_rate=dup_rate,
+            selection={"selected": selected_meta, "excluded": excluded_meta, "selected_count": len(response_variations), "shortfall": max(0, target_count - len(response_variations))},
         )
 
         metrics = GenerationMetrics(

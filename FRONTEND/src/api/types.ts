@@ -130,3 +130,9 @@ export interface ExportRow {
   domain: string
   question_type: string
 }
+
+export interface VerificationClaim { id: string; claim: string; status: string; score: number; reason: string; evidence: unknown; review?: unknown }
+export interface VerificationResponse { id?: string; question: string; answer: string; claims: VerificationClaim[]; flagged_claims?: VerificationClaim[]; reliability: { score: number; confidence: number; hallucination_estimate: number; verdict: string }; evidence_count: number }
+export interface EvaluationResponse { id?: string; metrics: Record<string, number | null>; report: VerificationResponse; explanations?: Record<string, unknown> }
+export interface VerificationHistoryResponse { items: VerificationResponse[]; page: number; page_size: number; total: number; pages: number }
+export interface VerificationReview { id: string; run_id: string; claim: string; status: string; score: number; reason: string }

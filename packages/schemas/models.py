@@ -71,13 +71,22 @@ class EvaluationResult(BaseModel):
 
 
 class RAGKnowledgeContext(BaseModel):
-    """Contextual knowledge payload retrieved from local RAG layer."""
+    """Contextual knowledge payload retrieved from local RAG layer.
+
+    ``benchmark_examples`` remains the text-only prompt representation used by
+    existing generators. ``retrieved_evidence`` retains original retriever
+    records for internal provenance and later verification integration.
+    """
     taxonomy: Dict[str, Any] = Field(default_factory=dict)
     topic_info: str = Field(default="")
     difficulty_rubric: Dict[str, Any] = Field(default_factory=dict)
     bloom_definitions: Dict[str, str] = Field(default_factory=dict)
     generation_patterns: List[str] = Field(default_factory=list)
     benchmark_examples: List[str] = Field(default_factory=list)
+    retrieved_evidence: List[Dict[str, Any]] = Field(default_factory=list)
+    retrieval_query: Optional[str] = Field(default=None)
+    retrieval_status: str = Field(default="not_configured")
+    retrieval_error: Optional[str] = Field(default=None)
 
 
 class FineTuningRecord(BaseModel):
@@ -117,6 +126,7 @@ class GenerationResponse(BaseModel):
     """Official PS8 API Generation Response format."""
     variations: List[VariationOutput] = Field(..., description="List of accepted question variations")
     duplicate_rate: float = Field(..., ge=0.0, le=1.0, description="Ratio of duplicate candidates detected during generation")
+    selection: Dict[str, Any] = Field(default_factory=dict, description="Transparent final-set selection metadata")
 
 
 class DifficultyScore(BaseModel):
@@ -153,9 +163,44 @@ class QuestionVariation(BaseModel):
     domain: Optional[str] = Field(default=None, description="Subject domain")
     learning_objective: Optional[str] = Field(default=None, description="Preserved learning objective")
     context_changes: Optional[str] = Field(default=None, description="Description of context/scenario variation")
+    retrieved_evidence: List[Dict[str, Any]] = Field(
+        default_factory=list,
+        description="Original RAG records used during internal generation; not a public API field.",
+    )
+    integration_record: Optional["GenerationIntegrationRecord"] = Field(
+        default=None,
+        description="Internal generation-to-evidence record; not a public API field.",
+    )
     validation_result: Optional[ValidationResult] = Field(default=None, description="Quality validation result")
     duplicate_result: Optional[DuplicateResult] = Field(default=None, description="Duplicate check result")
     confidence_score: float = Field(default=1.0, ge=0.0, le=1.0, description="Evaluator confidence score")
+
+
+class GenerationIntegrationRecord(BaseModel):
+    """Internal link between a generated candidate and its RAG evidence."""
+
+    generation_run_id: str = Field(..., min_length=1)
+    candidate_id: str = Field(..., min_length=1)
+    question: str = Field(..., min_length=1)
+    answer_key: str = Field(..., min_length=1)
+    domain: str = Field(..., min_length=1)
+    learning_objective: Optional[str] = None
+    retrieval_query: Optional[str] = None
+    retrieved_evidence: List[Dict[str, Any]] = Field(default_factory=list)
+    provenance_status: str = Field(default="not_configured", min_length=1)
+    retrieval_error: Optional[str] = None
+
+
+class GenerationCandidateVerificationResult(BaseModel):
+    """Internal result for one PS8 candidate verification attempt."""
+
+    generation_run_id: str = Field(..., min_length=1)
+    candidate_id: str = Field(..., min_length=1)
+    status: str = Field(..., min_length=1)
+    verification: Optional[Dict[str, Any]] = None
+    evidence_count: int = Field(default=0, ge=0)
+    error: Optional[str] = None
+    limitations: List[str] = Field(default_factory=list)
 
 
 class AnswerKey(BaseModel):

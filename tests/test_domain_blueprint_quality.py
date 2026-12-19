@@ -10,7 +10,6 @@ from apps.generator.variation import _build_canonical_question
 from apps.generator.solver import DefaultAnswerSolver
 from apps.evaluator.blueprint_validator import DefaultBlueprintQuestionConsistencyValidator
 
-
 @pytest.mark.parametrize("domain", ["Mathematics", "Computer Science"])
 def test_sixty_blueprints_have_domain_valid_formula_and_distinct_parameters(domain):
     parsed = SimpleNamespace(domain=domain, concept="Core topic")

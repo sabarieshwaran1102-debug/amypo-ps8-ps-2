@@ -6,6 +6,7 @@ are supported through a safe metadata-filtering fallback.
 """
 
 from abc import ABC, abstractmethod
+from copy import deepcopy
 import inspect
 from typing import Any, Dict, List, Optional
 
@@ -230,13 +231,22 @@ class DefaultRetriever(Retriever):
         top_k: int = 3,
         domain: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
+        results, _error = self.retrieve_with_status(query, top_k=top_k, domain=domain)
+        return results
+
+    def retrieve_with_status(
+        self,
+        query: str,
+        top_k: int = 3,
+        domain: Optional[str] = None,
+    ) -> tuple[List[Dict[str, Any]], Optional[str]]:
         if not query or not query.strip() or top_k <= 0:
-            return []
+            return [], None
         try:
             vector = self.embedding_provider.embed_text(query)
-            return _search_store(self.vector_store, vector, top_k, domain)
-        except Exception:
-            return []
+            return _search_store(self.vector_store, vector, top_k, domain), None
+        except Exception as exc:
+            return [], f"{type(exc).__name__}: {exc}"
 
 
 class InMemoryKnowledgeRetriever(Retriever):
@@ -267,13 +277,22 @@ class InMemoryKnowledgeRetriever(Retriever):
         top_k: int = 3,
         domain: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
+        results, _error = self.retrieve_with_status(query, top_k=top_k, domain=domain)
+        return results
+
+    def retrieve_with_status(
+        self,
+        query: str,
+        top_k: int = 3,
+        domain: Optional[str] = None,
+    ) -> tuple[List[Dict[str, Any]], Optional[str]]:
         if not query or not query.strip() or top_k <= 0:
-            return []
+            return [], None
         try:
             vector = self.embedding_provider.embed_text(query)
-            return _search_store(self.vector_store, vector, top_k, domain)
-        except Exception:
-            return []
+            return _search_store(self.vector_store, vector, top_k, domain), None
+        except Exception as exc:
+            return [], f"{type(exc).__name__}: {exc}"
 
 
 class DefaultKnowledgeContextProvider(KnowledgeContextProvider):
@@ -309,22 +328,55 @@ class DefaultKnowledgeContextProvider(KnowledgeContextProvider):
         )
 
         retrieved: List[Dict[str, Any]] = []
+        retrieval_query: Optional[str] = None
+        retrieval_status = "not_configured"
+        retrieval_error: Optional[str] = None
         if self.retriever is not None:
-            retrieved = self.retriever.retrieve(
-                query=(
-                    f"{canonical} {topic or ''} {level} relevant concepts "
-                    "definitions formulas worked examples and question-generation guidance"
-                ),
-                top_k=3,
-                domain=canonical,
+            retrieval_query = (
+                f"{canonical} {topic or ''} {level} relevant concepts "
+                "definitions formulas worked examples and question-generation guidance"
             )
+            status_retrieval = getattr(self.retriever, "retrieve_with_status", None)
+            if callable(status_retrieval):
+                retrieved, retrieval_error = status_retrieval(
+                    query=retrieval_query,
+                    top_k=3,
+                    domain=canonical,
+                )
+                retrieval_status = "failed" if retrieval_error else "available" if retrieved else "empty"
+            else:
+                # Preserve legacy third-party behavior: exceptions still
+                # propagate, while list-only providers cannot distinguish an
+                # empty result from an internally swallowed retrieval failure.
+                retrieved = self.retriever.retrieve(
+                    query=retrieval_query,
+                    top_k=3,
+                    domain=canonical,
+                )
 
-        retrieved_text = [
-            str(item.get("metadata", {}).get("text", ""))
+        # Keep original retriever records, including IDs, similarity and source
+        # metadata, alongside the legacy text-only prompt representation.
+        retrieved_evidence = [
+            deepcopy(item)
             for item in retrieved
-            if item.get("metadata", {}).get("text")
+            if isinstance(item, dict)
             and _metadata_domain_matches(item.get("metadata") or {}, canonical)
         ]
+        if callable(getattr(self.retriever, "retrieve_with_status", None)):
+            retrieval_status = (
+                "failed" if retrieval_error
+                else "available" if retrieved_evidence
+                else "empty"
+            )
+        retrieved_text = [
+            str(item.get("metadata", {}).get("text", ""))
+            for item in retrieved_evidence
+            if item.get("metadata", {}).get("text")
+        ]
+        if self.retriever is not None and not callable(getattr(self.retriever, "retrieve_with_status", None)):
+            # Maintain an explicit ambiguity state for legacy list-only
+            # providers that may catch their own exceptions.
+            retrieval_status = "available" if retrieved_evidence else "empty_or_unavailable"
 
         patterns = DOMAIN_GENERATION_PATTERNS.get(
             canonical,
@@ -347,4 +399,8 @@ class DefaultKnowledgeContextProvider(KnowledgeContextProvider):
             # Retrieved items follow the fallback example so downstream code
             # that takes the last few examples prioritises retrieved passages.
             benchmark_examples=benchmark_examples + retrieved_text,
+            retrieved_evidence=retrieved_evidence,
+            retrieval_query=retrieval_query,
+            retrieval_status=retrieval_status,
+            retrieval_error=retrieval_error,
         )

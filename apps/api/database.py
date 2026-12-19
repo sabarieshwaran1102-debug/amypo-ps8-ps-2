@@ -43,6 +43,7 @@ Base = declarative_base()
 _MIGRATIONS = {
     "question_variations": [
         ("question_type", "VARCHAR(50)", "NULL"),
+        ("candidate_id", "VARCHAR(255)", "NULL"),
     ],
     "review_items": [
         ("domain",           "VARCHAR(100)", "NULL"),
@@ -51,6 +52,15 @@ _MIGRATIONS = {
         ("objective_score",  "FLOAT",        "NULL"),
         ("bloom_score",      "FLOAT",        "NULL"),
         ("duplicate_score",  "FLOAT",        "NULL"),
+    ],
+    "verification_claims": [
+        ("review_status", "VARCHAR(30)", "'pending'"),
+        ("reviewer_decision", "VARCHAR(30)", "NULL"),
+        ("reviewer_notes", "TEXT", "NULL"),
+        ("reviewed_at", "DATETIME", "NULL"),
+    ],
+    "generation_integrations": [
+        ("retrieval_error", "TEXT", "NULL"),
     ],
 }
 

@@ -51,7 +51,12 @@ from apps.api.database import (
     Base,
     _run_migrations,
 )
-from apps.api.repository import GenerationRepository
+from apps.api.repository import (
+    GenerationRepository,
+    VerificationRepository,
+    GenerationIntegrationRepository,
+    RepairRepository,
+)
 
 from apps.generator.parser import DefaultQuestionParser
 from apps.generator.objective import DefaultLearningObjectiveAnalyzer
@@ -420,3 +425,18 @@ def get_repository(
     """Provide a GenerationRepository bound to the current DB session."""
 
     return GenerationRepository(db)
+
+
+def get_verification_repository(
+    db: Session = Depends(get_db),
+) -> VerificationRepository:
+    return VerificationRepository(db)
+
+
+def get_generation_integration_repository(
+    db: Session = Depends(get_db),
+) -> GenerationIntegrationRepository:
+    return GenerationIntegrationRepository(db)
+
+def get_repair_repository(db: Session = Depends(get_db)) -> RepairRepository:
+    return RepairRepository(db)

@@ -14,6 +14,7 @@ available, ensuring that planning and generation use the same
 authoritative variation specifications.
 """
 
+from copy import deepcopy
 import json
 import re
 from typing import List, Optional
@@ -623,6 +624,15 @@ class DefaultVariationGenerator(VariationGenerator):
                 learning_objective=obj_text,
 
                 context_changes=_json_blueprint_str(bp),
+
+                # Keep exact RAG records on the internal candidate. The
+                # public VariationOutput remains unchanged while the
+                # orchestrator retains candidate-level provenance.
+                retrieved_evidence=(
+                    deepcopy(rag_context.retrieved_evidence)
+                    if rag_context is not None
+                    else []
+                ),
 
                 confidence_score=0.98,
             )

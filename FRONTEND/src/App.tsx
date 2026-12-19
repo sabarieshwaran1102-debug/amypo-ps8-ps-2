@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
 import {
-  fetchHealth, fetchDomains, generate, fetchReviews, updateReview,
+  fetchHealth, fetchDomains, generate, fetchReviews, updateReview, verifyAnswer,
   fetchExportJSON, fetchExportCSVBlob, buildAssessment,
   useApi,
 } from './api'
@@ -11,7 +11,7 @@ import type {
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
-type Screen = 'dashboard' | 'generate' | 'assessments' | 'review' | 'library' | 'export' | 'settings'
+type Screen = 'dashboard' | 'generate' | 'assessments' | 'review' | 'verification' | 'library' | 'export' | 'settings'
 type ThemeMode = 'light' | 'dark' | 'system'
 
 // ─── Navigation ──────────────────────────────────────────────────────────────
@@ -21,6 +21,7 @@ const nav: { id: Screen; label: string; icon: string }[] = [
   { id: 'generate',    label: 'Generate',           icon: 'spark'    },
   { id: 'assessments', label: 'Assessment Builder', icon: 'file'     },
   { id: 'review',      label: 'Review Queue',       icon: 'check'    },
+  { id: 'verification',label: 'Verification',       icon: 'check'    },
   { id: 'library',     label: 'Question Library',   icon: 'library'  },
   { id: 'export',      label: 'Export Center',      icon: 'download' },
   { id: 'settings',    label: 'Settings',           icon: 'cog'      },
@@ -31,6 +32,7 @@ const screenLabels: Record<Screen, string> = {
   generate:    'Generate Questions',
   assessments: 'Assessment Builder',
   review:      'Review Queue',
+  verification:'Verification',
   library:     'Question Library',
   export:      'Export Center',
   settings:    'Settings & Health',
@@ -1198,6 +1200,21 @@ function ProviderBadge() {
 
 // ─── REVIEW BADGE ─────────────────────────────────────────────────────────────
 
+function VerificationScreen() {
+  const [question, setQuestion] = useState('')
+  const [answer, setAnswer] = useState('')
+  const [result, setResult] = useState<any>(null)
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
+  const submit = async () => {
+    setLoading(true); setError('')
+    try { setResult(await verifyAnswer({ question, answer })) }
+    catch (err) { setError(err instanceof Error ? err.message : 'Verification failed') }
+    finally { setLoading(false) }
+  }
+  return <div className="page"><div className="page-head"><div><h1>Verification</h1><p>Evidence-grounded answer analysis</p></div></div><div className="generate-layout"><div className="card form-card"><label>Question<textarea value={question} onChange={event => setQuestion(event.target.value)} placeholder="Enter the question" /></label><label>Answer<textarea value={answer} onChange={event => setAnswer(event.target.value)} placeholder="Enter the answer" /></label><button className="generate-btn" disabled={loading || !question.trim() || !answer.trim()} onClick={submit}>{loading ? 'Verifying…' : 'Verify answer'}</button>{error && <p className="error-text">{error}</p>}</div><div className="card result-card">{!result ? <><h2>Ready to verify</h2><p>Submit a question and answer to inspect claims, evidence, citations and reliability.</p></> : <><h2>{result.reliability?.verdict}</h2><div className="stat-grid"><div><b>{result.reliability?.score}</b><small>Reliability</small></div><div><b>{result.reliability?.confidence}</b><small>Confidence</small></div><div><b>{result.reliability?.hallucination_estimate}</b><small>Hallucination estimate</small></div></div><h3>Claims</h3>{(result.claims || []).map((claim: any) => <div className="review-item" key={claim.id}><strong>{claim.status}</strong><p>{claim.claim}</p><small>{claim.reason}</small></div>)}</>}</div></div></div>
+}
+
 function PendingBadge() {
   const { data } = useApi(fetchReviews)
   const count = data?.reviews.filter(r => r.status === 'pending').length ?? 0
@@ -1232,6 +1249,7 @@ export default function App() {
       case 'generate':    return <Generate/>
       case 'assessments': return <Assessments/>
       case 'review':      return <Review/>
+      case 'verification':return <VerificationScreen/>
       case 'library':     return <Library onNavigate={navigate}/>
       case 'export':      return <ExportCenter onNavigate={navigate}/>
       case 'settings':    return <Settings theme={theme} setTheme={setTheme}/>

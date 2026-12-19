@@ -44,6 +44,7 @@ from packages.schemas.models import (
     FineTuningRecord,
     ValidationResult,
     VariationBlueprint,
+    GenerationIntegrationRecord,
 )
 
 from packages.common.providers.interfaces import (
@@ -66,6 +67,9 @@ from apps.generator.solver import AnswerSolver
 from apps.evaluator.specialized import QualityEvaluator
 from apps.evaluator.interfaces import DuplicateDetector
 from apps.orchestrator.interfaces import OrchestratorInterface
+from apps.orchestrator.integration import attach_generation_integration_record
+from apps.generator.ranking import rank_candidates
+from apps.generator.selection import select_diverse
 
 
 logger = logging.getLogger("amypo.orchestrator.agent")
@@ -107,6 +111,12 @@ class MasterAgent(OrchestratorInterface):
         self.vector_store = vector_store
         self.dataset_path = dataset_path
         self.max_regeneration_attempts = max_regeneration_attempts
+        # Internal diagnostic handle for the most recent generation run. It is
+        # not the authoritative candidate provenance source and is not part of
+        # the public GenerationResponse.
+        self.last_rag_context: Optional[RAGKnowledgeContext] = None
+        self.last_generation_run_id: Optional[str] = None
+        self.last_integration_records: List[GenerationIntegrationRecord] = []
 
         if self.max_regeneration_attempts <= 0:
             raise ValueError(
@@ -132,6 +142,9 @@ class MasterAgent(OrchestratorInterface):
     ]:
 
         start_time = time.time()
+        generation_run_id = str(uuid4())
+        self.last_generation_run_id = generation_run_id
+        self.last_integration_records = []
 
         provider_name = settings.llm_provider.lower()
 
@@ -237,6 +250,7 @@ class MasterAgent(OrchestratorInterface):
                 bloom_level=analysis.bloom_level,
             )
         )
+        self.last_rag_context = rag_context
 
         logger.info(
             "RAG context retrieved: domain=%s, topic=%s, bloom=%s",
@@ -334,6 +348,16 @@ class MasterAgent(OrchestratorInterface):
 
             total_generated += len(raw_candidates)
             current_attempt += 1
+
+            for candidate in raw_candidates:
+                integration_record = attach_generation_integration_record(
+                    candidate,
+                    generation_run_id=generation_run_id,
+                    domain=request.domain,
+                    rag_context=rag_context,
+                    learning_objective=analysis.learning_objective,
+                )
+                self.last_integration_records.append(integration_record)
 
             if not raw_candidates:
                 logger.warning(
@@ -501,6 +525,21 @@ class MasterAgent(OrchestratorInterface):
         # Step 9: Assemble final generation results
         # --------------------------------------------------------------
 
+        ranked = rank_candidates([
+            {
+                "candidate_id": variation.id,
+                "objective": 1.0 if variation.validation_result and variation.validation_result.objective_valid else 0.0,
+                "difficulty": variation.validation_result.difficulty_score.score if variation.validation_result else 0.0,
+                "bloom": 1.0,
+                "answer": 1.0 if variation.validation_result and variation.validation_result.answer_valid else 0.0,
+                "diversity": 1.0 - (variation.duplicate_result.similarity_score if variation.duplicate_result else 0.0),
+                "mandatory_valid": True,
+            }
+            for variation in accepted_variations
+        ])
+        rank_order = {item.candidate_id: index for index, item in enumerate(ranked)}
+        accepted_variations.sort(key=lambda item: rank_order.get(item.id, len(rank_order)))
+
         elapsed_time = round(
             time.time() - start_time,
             3,
@@ -526,18 +565,23 @@ class MasterAgent(OrchestratorInterface):
         # Step 10: Build API response
         # --------------------------------------------------------------
 
+        selection_input = [{"id": v.id, "question": v.question, "score": rank_order.get(v.id, 0) / max(1, len(rank_order)), "mandatory_valid": True} for v in accepted_variations]
+        selected_meta, excluded_meta = select_diverse(selection_input, target_count)
+        selected_ids = {item["id"] for item in selected_meta}
+        selected_variations = [v for v in accepted_variations if v.id in selected_ids]
         response_variations = [
             VariationOutput(
                 question=variation.question,
                 answer_key=variation.answer_key,
                 difficulty=variation.difficulty,
             )
-            for variation in accepted_variations[:target_count]
+            for variation in selected_variations[:target_count]
         ]
 
         response = GenerationResponse(
             variations=response_variations,
             duplicate_rate=duplicate_rate,
+            selection={"selected": selected_meta, "excluded": excluded_meta, "selected_count": len(response_variations), "shortfall": max(0, target_count - len(response_variations))},
         )
 
         # --------------------------------------------------------------
