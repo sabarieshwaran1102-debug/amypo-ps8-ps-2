@@ -70,7 +70,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
           return (
             <div
               key={item.id}
-              role="status"
+              role={item.tone === 'error' ? 'alert' : 'status'}
               className={`toast-enter pointer-events-auto glass-panel-strong flex items-start gap-3 p-3.5 ${borderColor}`}
             >
               <div className="mt-0.5">{icon}</div>

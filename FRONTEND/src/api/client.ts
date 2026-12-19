@@ -1,7 +1,27 @@
 /**
  * Base fetch wrapper.
  * All requests go through the Vite proxy (/api -> http://localhost:8000).
+ * Supports optional Bearer token auth when backend AUTH_ENABLED=true.
  */
+
+const TOKEN_STORAGE_KEY = 'amypo_auth_token'
+
+export function getStoredToken(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_STORAGE_KEY)
+  } catch {
+    return null
+  }
+}
+
+export function setStoredToken(token: string | null): void {
+  try {
+    if (token) localStorage.setItem(TOKEN_STORAGE_KEY, token)
+    else localStorage.removeItem(TOKEN_STORAGE_KEY)
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
 
 export class ApiError extends Error {
   constructor(
@@ -35,26 +55,37 @@ function formatErrorDetail(body: unknown, fallback: string): string {
   return fallback
 }
 
+function buildHeaders(extra?: HeadersInit): HeadersInit {
+  const token = getStoredToken()
+  return {
+    'Content-Type': 'application/json',
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...extra,
+  }
+}
+
+async function parseError(res: Response): Promise<ApiError> {
+  let detail = `HTTP ${res.status}`
+  try {
+    const body = await res.json()
+    detail = formatErrorDetail(body, detail)
+  } catch {
+    try {
+      const text = await res.text()
+      if (text && text.length < 300) detail = text
+    } catch {
+      // Keep status fallback
+    }
+  }
+  return new ApiError(res.status, detail)
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
-    headers: { 'Content-Type': 'application/json', ...init?.headers },
     ...init,
+    headers: buildHeaders(init?.headers),
   })
-  if (!res.ok) {
-    let detail = `HTTP ${res.status}`
-    try {
-      const body = await res.json()
-      detail = formatErrorDetail(body, detail)
-    } catch {
-      try {
-        const text = await res.text()
-        if (text && text.length < 300) detail = text
-      } catch {
-        // Keep status fallback
-      }
-    }
-    throw new ApiError(res.status, detail)
-  }
+  if (!res.ok) throw await parseError(res)
   if (res.status === 204) return undefined as unknown as T
   return res.json() as Promise<T>
 }
@@ -65,17 +96,27 @@ export const post = <T>(path: string, body: unknown, signal?: AbortSignal) =>
 export const patch = <T>(path: string, body?: unknown) =>
   request<T>(path, { method: 'PATCH', body: body !== undefined ? JSON.stringify(body) : undefined })
 
+export async function postWithHeaders<T>(
+  path: string,
+  body: unknown,
+  signal?: AbortSignal,
+): Promise<{ data: T; headers: Headers }> {
+  const res = await fetch(path, {
+    method: 'POST',
+    body: JSON.stringify(body),
+    headers: buildHeaders(),
+    signal,
+  })
+  if (!res.ok) throw await parseError(res)
+  const data = (await res.json()) as T
+  return { data, headers: res.headers }
+}
+
 export async function getBlob(path: string): Promise<Blob> {
-  const res = await fetch(path)
-  if (!res.ok) {
-    let detail = `HTTP ${res.status}`
-    try {
-      const body = await res.json()
-      detail = formatErrorDetail(body, detail)
-    } catch {
-      // Keep status fallback
-    }
-    throw new ApiError(res.status, detail)
-  }
+  const token = getStoredToken()
+  const res = await fetch(path, {
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+  })
+  if (!res.ok) throw await parseError(res)
   return res.blob()
 }

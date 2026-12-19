@@ -211,6 +211,14 @@ def _build_canonical_question(bp: VariationBlueprint) -> str:
         a = _format_number(kv["parameter_a"])
         b = _format_number(kv["parameter_b"])
         scenario_key = _scenario_key(scenario)
+        variants = _MATH_CANONICAL_TEMPLATE_VARIANTS.get(scenario_key)
+        if variants:
+            # Deterministic template selection across scenario variations so
+            # repeated scenario families stay structurally distinct while
+            # remaining 100% aligned with the locked blueprint values & formula.
+            seed_token = f"{scenario}|{bp.strategy_name}|{a}|{b}"
+            idx = sum(ord(ch) * (i + 1) for i, ch in enumerate(seed_token)) % len(variants)
+            return variants[idx](a, b)
         template = _MATH_CANONICAL_TEMPLATES.get(scenario_key)
         if template:
             return template(a, b)
@@ -246,6 +254,101 @@ _MATH_CANONICAL_TEMPLATES = {
     "productivity_rate": lambda a, b: f"An assembly line produces {a} components in {b} hours. Calculate its production rate in components per hour.",
     "fuel_economy": lambda a, b: f"A vehicle travels {a} km using {b} L of fuel. Calculate its fuel economy in kilometres per litre.",
     "concentration": lambda a, b: f"A solution contains {a} g of dissolved solute in {b} L of solution. Calculate its concentration in grams per litre.",
+}
+
+# Multiple genuinely distinct phrasing variants per Mathematics scenario family.
+# Every variant satisfies _MATH_QUESTION_REQUIREMENTS and preserves a / b.
+_MATH_CANONICAL_TEMPLATE_VARIANTS = {
+    "unit_price": [
+        lambda a, b: f"A supplier charges ${a} for {b} kg of alloy. Calculate the cost per kilogram.",
+        lambda a, b: f"During procurement review, a warehouse buys {b} kg of resin for a total price of ${a}. Find the unit price per kg.",
+        lambda a, b: f"An invoice lists ${a} as the total cost for a {b} kg shipment of copper pellets. Determine the price per kilogram.",
+        lambda a, b: f"To prepare a quarterly budget, an engineer compares a {b} kg steel batch billed at ${a}. Compute the unit price in dollars per kg.",
+        lambda a, b: f"A laboratory orders {b} kg of silica sand and pays ${a} before shipping. Evaluate the exact cost per kilogram.",
+        lambda a, b: f"At a wholesale depot, customers pay a lump-sum price of ${a} for {b} kg of grain. What is the unit price per kg?",
+        lambda a, b: f"A textile mill purchased {b} kg of dyed yarn at a contract cost of ${a}. Establish the cost per kg.",
+    ],
+    "map_scale": [
+        lambda a, b: f"On a map, {b} cm represents an actual distance of {a} km. Determine the actual distance represented by each centimetre.",
+        lambda a, b: f"A cartographer uses a topographic map scale where {b} cm corresponds to {a} km on the ground. Compute kilometres per cm.",
+        lambda a, b: f"While planning a hiking trail on a regional map, a span of {b} cm equals {a} km in real terrain. Find the map scale factor in km per centimetre.",
+        lambda a, b: f"An urban surveyor measures {b} cm between two landmarks on a printed map covering {a} km between them. Calculate the distance per centimeter.",
+        lambda a, b: f"A marine navigation chart applies a constant map scale in which {a} km of coastline occupies {b} cm. Determine the ground distance per cm.",
+        lambda a, b: f"Inspecting a highway atlas map, an analyst notes that a {b} cm segment depicts {a} km of motorway. What real distance equals one centimetre?",
+        lambda a, b: f"On a geological survey map, a fault line spanning {a} km is drawn at {b} cm long. Evaluate the linear scale in km per cm.",
+    ],
+    "gear_ratio": [
+        lambda a, b: f"A driving gear has {a} teeth and meshes with a driven gear with {b} teeth. Determine the driving-to-driven gear ratio.",
+        lambda a, b: f"Inside a mechanical gearbox, an input gear carrying {a} teeth turns an output gear built with {b} teeth. Compute the gear ratio.",
+        lambda a, b: f"A robotics drivetrain pairs a {a}-tooth motor gear directly against a {b}-tooth wheel gear. Find the exact ratio of gear teeth.",
+        lambda a, b: f"When redesigning a bicycle transmission, engineers match a front gear with {a} teeth to a rear gear having {b} teeth. Calculate the gear ratio.",
+        lambda a, b: f"A lathe spindle uses a primary spur gear cut with {a} teeth engaging a secondary gear of {b} teeth. Express the gear ratio numerically.",
+        lambda a, b: f"In a wind-turbine drivetrain, a slow gear with {a} teeth drives a fast gear possessing {b} teeth. Evaluate the driving-to-driven gear ratio.",
+        lambda a, b: f"An automotive differential connects a ring gear with {a} teeth to a mating gear with {b} teeth. State the resulting gear ratio.",
+    ],
+    "aspect_ratio": [
+        lambda a, b: f"A display panel is {a} cm wide and {b} cm high. Calculate its width-to-height aspect ratio.",
+        lambda a, b: f"Before mounting a conference monitor, a technician checks its display frame: width {a} cm and height {b} cm. Find the aspect ratio.",
+        lambda a, b: f"A digital signage display measures {a} cm across its horizontal width and {b} cm in vertical height. Determine its aspect ratio.",
+        lambda a, b: f"During hardware testing, a tablet display records a screen width of {a} cm with a corresponding height of {b} cm. Compute the width-to-height aspect ratio.",
+        lambda a, b: f"An architect sketches a projector display whose rectangular image has width {a} cm and height {b} cm. Evaluate the image aspect ratio.",
+        lambda a, b: f"A medical workstation display is fabricated at {a} cm in width and {b} cm in height. Express its aspect ratio as a quotient.",
+        lambda a, b: f"Quality control inspects an LED display measuring {a} cm wide by {b} cm in height. What is the panel aspect ratio?",
+    ],
+    "recipe_ratio": [
+        lambda a, b: f"A recipe uses {a} g of flour to prepare {b} servings. Determine the amount of flour needed per serving.",
+        lambda a, b: f"A catering kitchen scales a pasta recipe containing {a} g of sauce base across {b} equal servings. Compute the grams allotted per serving.",
+        lambda a, b: f"For nutritional auditing, a bakery recipe combines {a} g of oats to yield {b} identical portion packs. Find the oats per portion.",
+        lambda a, b: f"A culinary instructor distributes a soup recipe requiring {a} g of dried lentils for {b} dinner servings. Calculate the lentils per serving.",
+        lambda a, b: f"While standardizing menu prep, a chef records {a} g of spice blend in a recipe producing {b} servings. Evaluate grams per serving.",
+        lambda a, b: f"A school cafeteria follows a breakfast recipe using {a} g of rolled barley to plate {b} student portion bowls. Determine the barley per portion.",
+        lambda a, b: f"An artisan baker documents a sourdough recipe allocating {a} g of whole-wheat mix across {b} servings. What quantity is used per serving?",
+    ],
+    "slope": [
+        lambda a, b: f"A line rises {a} units vertically for every {b} units horizontally. Calculate its slope (rise divided by run).",
+        lambda a, b: f"Along a wheelchair ramp, the elevation gain (rise) is {a} m over a horizontal run of {b} m. Determine its slope.",
+        lambda a, b: f"A civil engineer measures a roof truss whose vertical rise equals {a} cm across a horizontal run of {b} cm. Compute the slope (gradient).",
+        lambda a, b: f"On a coordinate graph, a straight segment shows a rise of {a} over a run of {b}. Find its exact slope.",
+        lambda a, b: f"A drainage pipe drops vertically with a magnitude rise of {a} mm over a horizontal run of {b} mm. Evaluate the magnitude of the slope.",
+        lambda a, b: f"A railway embankment maintains a uniform rise of {a} units across every {b} units of run. What is the track slope (gradient)?",
+        lambda a, b: f"Plotting velocity versus time yields a linear trend with a vertical rise of {a} and horizontal run of {b}. State the line slope.",
+    ],
+    "density": [
+        lambda a, b: f"A sample has a mass of {a} g and a volume of {b} cm^3. Calculate its density in grams per cubic centimetre.",
+        lambda a, b: f"In a materials lab, a metal block registers a mass of {a} g and displaces a volume of {b} cm^3. Determine its density.",
+        lambda a, b: f"An archaeologist weighs a ceramic fragment of mass {a} g whose measured volume is {b} cm^3. Compute the specimen density.",
+        lambda a, b: f"During buoyancy testing, a polymer cylinder exhibits mass {a} g and occupies a volume of {b} cm^3. Find its density in g/cm^3.",
+        lambda a, b: f"A geology student determines a mineral crystal has a mass of {a} g for a volume of {b} cm^3. Evaluate the rock density.",
+        lambda a, b: f"Quality assurance checks a casting with total mass {a} g and exact volume {b} cm^3. What is the alloy density?",
+        lambda a, b: f"A calibrated cylinder contains liquid of mass {a} g occupying a volume of {b} cm^3. Express the fluid density.",
+    ],
+    "productivity_rate": [
+        lambda a, b: f"An assembly line produces {a} components in {b} hours. Calculate its production rate in components per hour.",
+        lambda a, b: f"Over an operating shift of {b} hours, a robotic assembly line turns out {a} components. Determine the hourly productivity rate.",
+        lambda a, b: f"Plant managers log {a} finished components from a packaging assembly line running continuously for {b} hour intervals. Compute output per hour.",
+        lambda a, b: f"During an efficiency trial, an automated assembly line completes {a} components within {b} hours. Find its production rate.",
+        lambda a, b: f"An electronics assembly line fabricated {a} circuit components across a {b}-hour run. Evaluate the average productivity per hour.",
+        lambda a, b: f"Monitoring throughput, engineers count {a} precision components delivered by an assembly line in {b} hours. State the production rate.",
+        lambda a, b: f"To verify staffing targets, supervisors record {a} machined components completed over {b} hours on the assembly line. Calculate components per hour.",
+    ],
+    "fuel_economy": [
+        lambda a, b: f"A vehicle travels {a} km using {b} L of fuel. Calculate its fuel economy in kilometres per litre.",
+        lambda a, b: f"On a highway endurance test, a sedan covers {a} km while consuming {b} L of fuel. Determine its fuel efficiency in km/L.",
+        lambda a, b: f"A courier van completes a {a} km delivery route burning {b} L of diesel fuel. Compute the fleet fuel economy.",
+        lambda a, b: f"After refuelling, a hybrid car records {a} km of driving from {b} L of fuel. Find the average fuel efficiency in kilometers per liter.",
+        lambda a, b: f"Fleet telemetry reports a shuttle drove {a} km and expended {b} L of fuel. Evaluate its fuel economy in km/L.",
+        lambda a, b: f"During emissions certification, a test bus travels {a} km using {b} L of biofuel. What is the bus fuel efficiency in kilometres per litre?",
+        lambda a, b: f"A commuter records {a} km on the odometer after spending {b} L of fuel on a trip. Calculate the vehicle fuel economy.",
+    ],
+    "concentration": [
+        lambda a, b: f"A solution contains {a} g of dissolved solute in {b} L of solution. Calculate its concentration in grams per litre.",
+        lambda a, b: f"A chemist dissolves {a} g of solid solute completely to obtain {b} L of aqueous solution. Determine the concentration in g/L.",
+        lambda a, b: f"To calibrate a spectrophotometer, a technician prepares {b} L of buffer solution holding {a} g of solute. Compute the mass concentration.",
+        lambda a, b: f"Water-quality testing measures {a} g of dissolved solute inside a {b} L sample of solution. Find the concentration in grams per litre.",
+        lambda a, b: f"In a pharmaceutical tank, {a} g of active solute is dispersed evenly across {b} L of final solution. Evaluate its concentration in g/L.",
+        lambda a, b: f"A biology assistant mixes {a} g of nutrient solute into {b} L of growth solution. What is the resulting concentration?",
+        lambda a, b: f"An environmental assay confirms {a} g of mineral solute remains in {b} L of treated solution. Express the concentration in grams per litre.",
+    ],
 }
 
 _MATH_QUESTION_REQUIREMENTS = {

@@ -83,9 +83,9 @@ def _generation_options(
         "num_predict": int(kwargs.get("num_predict", default_num_predict)),
     }
 
-    # A context limit reduces unnecessary memory usage and prompt evaluation
-    # cost. Callers can override it for longer, legitimate tasks.
-    num_ctx = kwargs.get("num_ctx", 4096)
+    # A conservative context limit reduces KV-cache memory usage and prompt
+    # evaluation cost on CPU-only hosts. Callers can override num_ctx explicitly.
+    num_ctx = kwargs.get("num_ctx", 2048)
     if num_ctx is not None:
         options["num_ctx"] = int(num_ctx)
 

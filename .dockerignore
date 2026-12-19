@@ -1,0 +1,15 @@
+.git
+.venv
+__pycache__
+*.pyc
+.pytest_cache
+.env
+.env.*
+!.env.example
+data/amigo.db*
+data/chroma
+data/fine_tuning_dataset.jsonl
+FRONTEND/node_modules
+FRONTEND/dist
+docs/*.png
+*.log

@@ -12,7 +12,14 @@ import {
   ListChecks,
   TextCursorInput,
 } from 'lucide-react'
-import { buildAssessment, fetchDomains, useApi } from '../api'
+import {
+  buildAssessment,
+  fetchAssessmentById,
+  fetchAssessments,
+  fetchDomains,
+  updateAssessment,
+  useApi,
+} from '../api'
 import type {
   AssessmentQuestion,
   AssessmentQuestionType,
@@ -65,9 +72,11 @@ export function Assessments({
 }) {
   const toast = useToast()
   const { data: domainsData } = useApi(fetchDomains)
+  const savedAssessmentsApi = useApi(() => fetchAssessments(1, 20))
   const domains = domainsData?.domains ?? []
 
   const [step, setStep] = useState<1 | 2 | 3>(1)
+  const [title, setTitle] = useState('')
   const [domain, setDomain] = useState('Physics')
   const [topic, setTopic] = useState('Kinematics')
   const [totalQuestions, setTotalQuestions] = useState(12)
@@ -130,6 +139,7 @@ export function Assessments({
     setError(null)
     try {
       const res = await buildAssessment({
+        title: title.trim() || undefined,
         domain,
         topic: topic.trim(),
         total_questions: totalQuestions,
@@ -142,15 +152,17 @@ export function Assessments({
         learning_objective: learningObjective.trim() || null,
         bloom_level: bloomLevel,
       })
+      const qs = res.questions ?? []
       setResult(res)
-      setExpanded(new Set(res.questions.slice(0, 2).map((q) => q.number)))
+      setExpanded(new Set(qs.slice(0, 2).map((q, i) => q.number ?? q.position ?? i + 1)))
       setLevelFilter('all')
       setTypeFilter('all')
       setStep(2)
       onAssessmentComplete(res)
+      savedAssessmentsApi.reload()
       toast.success(
-        'Assessment built',
-        `${res.total_questions} questions generated for ${res.topic}.`,
+        'Assessment saved',
+        `${res.total_questions} questions persisted for ${res.topic}.`,
       )
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Assessment generation failed.'
@@ -161,9 +173,36 @@ export function Assessments({
     }
   }
 
+  const handleReopenAssessment = async (id: string) => {
+    try {
+      const loaded = await fetchAssessmentById(id)
+      const qs = loaded.questions ?? []
+      setResult(loaded)
+      setExpanded(new Set(qs.slice(0, 2).map((q, i) => q.number ?? q.position ?? i + 1)))
+      setLevelFilter('all')
+      setTypeFilter('all')
+      setStep(2)
+      toast.info('Assessment opened', loaded.title || loaded.topic)
+    } catch (err) {
+      toast.error('Failed to open assessment', err instanceof Error ? err.message : 'Error loading assessment.')
+    }
+  }
+
+  const handleApproveAssessment = async () => {
+    if (!result) return
+    try {
+      const updated = await updateAssessment(result.id, { approval_status: 'approved' })
+      setResult(updated)
+      savedAssessmentsApi.reload()
+      toast.success('Assessment approved', `Marked ${updated.title || updated.topic} as approved.`)
+    } catch (err) {
+      toast.error('Approval failed', err instanceof Error ? err.message : 'Could not update assessment.')
+    }
+  }
+
   const filteredQuestions = useMemo(() => {
     if (!result) return []
-    return result.questions.filter((q) => {
+    return (result.questions ?? []).filter((q) => {
       if (levelFilter !== 'all' && diffBucket(q.difficulty) !== levelFilter) return false
       if (typeFilter !== 'all' && q.question_type !== typeFilter) return false
       return true
@@ -182,11 +221,12 @@ export function Assessments({
 
   const exportCsv = () => {
     if (!result) return
+    const qs = result.questions ?? []
     const header = 'number,question_type,question,options,answer_key,difficulty,topic'
-    const rows = result.questions.map((q) => {
+    const rows = qs.map((q, i) => {
       const opts = parseMcqOptions(q.options)
       return [
-        q.number,
+        q.number ?? (q.position !== undefined ? q.position + 1 : i + 1),
         escapeCsvCell(q.question_type),
         escapeCsvCell(q.question),
         escapeCsvCell(opts.join(' | ')),
@@ -200,7 +240,7 @@ export function Assessments({
       [header, ...rows].join('\n'),
       'text/csv',
     )
-    toast.info('Downloaded CSV', `${result.questions.length} rows exported.`)
+    toast.info('Downloaded CSV', `${qs.length} rows exported.`)
   }
 
   return (
@@ -269,15 +309,30 @@ export function Assessments({
 
       {/* Step 1: Configure */}
       {step === 1 && (
-        <GlassCard className="mx-auto max-w-4xl p-5 sm:p-6">
+        <div className="mx-auto max-w-4xl space-y-6">
+        <GlassCard className="p-5 sm:p-6">
           <form onSubmit={handleBuild} className="space-y-6">
             <div className="border-b border-[#9AAAC0]/14 pb-3.5">
               <h2 className="text-[16px] font-semibold text-[#F3F6FC]">
                 Assessment Specification
               </h2>
               <p className="mt-0.5 text-[12.5px] text-[#9AAAC0]">
-                Define academic domain, topic, cognitive level, difficulty mix, and question formats.
+                Define title, academic domain, topic, cognitive level, difficulty mix, and question formats. Saved automatically to SQLite.
               </p>
+            </div>
+
+            <div>
+              <label htmlFor="assess-title" className="mb-1.5 block text-[12.5px] font-medium text-[#F3F6FC]">
+                Assessment title (optional)
+              </label>
+              <input
+                id="assess-title"
+                type="text"
+                className="amypo-input"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="e.g. Midterm Review — Kinematics"
+              />
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -535,6 +590,46 @@ export function Assessments({
             </div>
           </form>
         </GlassCard>
+
+        {(savedAssessmentsApi.data?.items?.length ?? 0) > 0 && (
+          <GlassCard className="overflow-hidden">
+            <div className="flex items-center justify-between border-b border-[#9AAAC0]/14 px-5 py-3.5">
+              <div>
+                <h3 className="text-[14.5px] font-semibold text-[#F3F6FC]">Saved Assessments</h3>
+                <p className="text-[12px] text-[#9AAAC0]">Persisted in database — click Open to reload preview or export.</p>
+              </div>
+              <StatusPill tone="cyan">{savedAssessmentsApi.data?.total ?? 0}</StatusPill>
+            </div>
+            <div className="divide-y divide-[#9AAAC0]/10">
+              {savedAssessmentsApi.data?.items.slice(0, 6).map((item) => (
+                <div key={item.id} className="flex flex-col gap-2 px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <DomainBadge domain={item.domain} />
+                      <StatusPill tone={item.approval_status === 'approved' ? 'mint' : 'neutral'}>
+                        {item.approval_status ?? 'draft'}
+                      </StatusPill>
+                    </div>
+                    <p className="mt-1 truncate text-[13px] font-medium text-[#F3F6FC]">
+                      {item.title || item.topic}
+                    </p>
+                    <p className="text-[11.5px] text-[#9AAAC0]">
+                      {item.total_questions} questions · {item.question_types.join(', ')}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleReopenAssessment(item.id)}
+                    className="btn-secondary shrink-0 px-3 py-1.5 text-[12px]"
+                  >
+                    Open
+                  </button>
+                </div>
+              ))}
+            </div>
+          </GlassCard>
+        )}
+        </div>
       )}
 
       {/* Step 2: Preview */}
@@ -561,6 +656,15 @@ export function Assessments({
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={handleApproveAssessment}
+                  disabled={result.approval_status === 'approved'}
+                  className="btn-secondary"
+                >
+                  <Check className="h-3.5 w-3.5 text-[#54D6A0]" />
+                  {result.approval_status === 'approved' ? 'Approved' : 'Approve'}
+                </button>
                 <button
                   type="button"
                   onClick={() => setStep(1)}
@@ -613,14 +717,17 @@ export function Assessments({
           </GlassCard>
 
           <div className="space-y-3">
-            {filteredQuestions.map((q) => (
-              <AssessmentQuestionCard
-                key={q.number}
-                question={q}
-                open={expanded.has(q.number)}
-                onToggle={() => toggleExpand(q.number)}
-              />
-            ))}
+            {filteredQuestions.map((q, idx) => {
+              const qNum = q.number ?? (q.position !== undefined ? q.position + 1 : idx + 1)
+              return (
+                <AssessmentQuestionCard
+                  key={q.id ?? qNum}
+                  question={{ ...q, number: qNum }}
+                  open={expanded.has(qNum)}
+                  onToggle={() => toggleExpand(qNum)}
+                />
+              )
+            })}
           </div>
         </div>
       )}
@@ -656,9 +763,9 @@ export function Assessments({
           <div className="mt-7 overflow-hidden rounded-xl border border-[#9AAAC0]/14">
             <div className="border-b border-[#9AAAC0]/14 bg-[#0B1220]/50 px-4 py-2.5 text-[12px] font-medium text-[#9AAAC0]">
               Preview (
-              {result.questions.length > 10
-                ? `first 10 of ${result.questions.length}`
-                : `all ${result.questions.length}`}{' '}
+              {(result.questions ?? []).length > 10
+                ? `first 10 of ${(result.questions ?? []).length}`
+                : `all ${(result.questions ?? []).length}`}{' '}
               rows)
             </div>
             <div className="overflow-x-auto">
@@ -672,11 +779,12 @@ export function Assessments({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#9AAAC0]/10">
-                  {result.questions.slice(0, 10).map((q) => {
+                  {(result.questions ?? []).slice(0, 10).map((q, idx) => {
+                    const qNum = q.number ?? (q.position !== undefined ? q.position + 1 : idx + 1)
                     const b = diffBucket(q.difficulty)
                     return (
-                      <tr key={q.number} className="hover:bg-white/[0.02]">
-                        <td className="px-4 py-2.5 font-mono text-[#6C7F99]">{q.number}</td>
+                      <tr key={q.id ?? qNum} className="hover:bg-white/[0.02]">
+                        <td className="px-4 py-2.5 font-mono text-[#6C7F99]">{qNum}</td>
                         <td className="px-4 py-2.5">
                           <StatusPill tone="neutral">{q.question_type}</StatusPill>
                         </td>

@@ -10,14 +10,40 @@ Error handling
 * Empty input text → ProviderError
 """
 
+from collections import OrderedDict
 import json
 import math
+from threading import Lock
 import urllib.error
 import urllib.request
 from typing import List, Optional
 
 from packages.common.exceptions import ProviderError
 from packages.common.providers.interfaces import EmbeddingProvider
+
+_EMBED_CACHE_LOCK = Lock()
+_EMBED_CACHE: "OrderedDict[tuple[str, Optional[int], str], List[float]]" = OrderedDict()
+_EMBED_CACHE_MAX = 512
+_EMBED_CACHE_HITS = 0
+_EMBED_CACHE_MISSES = 0
+
+
+def clear_embedding_cache() -> None:
+    global _EMBED_CACHE_HITS, _EMBED_CACHE_MISSES
+    with _EMBED_CACHE_LOCK:
+        _EMBED_CACHE.clear()
+        _EMBED_CACHE_HITS = 0
+        _EMBED_CACHE_MISSES = 0
+
+
+def embedding_cache_stats() -> dict:
+    with _EMBED_CACHE_LOCK:
+        return {
+            "size": len(_EMBED_CACHE),
+            "max_size": _EMBED_CACHE_MAX,
+            "hits": _EMBED_CACHE_HITS,
+            "misses": _EMBED_CACHE_MISSES,
+        }
 
 
 class OllamaEmbeddingProvider(EmbeddingProvider):
@@ -40,12 +66,10 @@ class OllamaEmbeddingProvider(EmbeddingProvider):
     def embed_text(self, text: str) -> List[float]:
         if not isinstance(text, str) or not text.strip():
             raise ProviderError("Embedding input text must be a non-empty string.")
-        vectors = self._request_embeddings([text])
-        if len(vectors) != 1:
-            raise ProviderError("Ollama returned an unexpected embedding count.")
-        return vectors[0]
+        return self.embed_batch([text])[0]
 
     def embed_batch(self, texts: List[str]) -> List[List[float]]:
+        global _EMBED_CACHE_HITS, _EMBED_CACHE_MISSES
         if not isinstance(texts, list):
             raise ProviderError("Embedding batch input must be a list of strings.")
         if not texts:
@@ -53,12 +77,39 @@ class OllamaEmbeddingProvider(EmbeddingProvider):
         for t in texts:
             if not isinstance(t, str) or not t.strip():
                 raise ProviderError("Every embedding batch item must be a non-empty string.")
-        vectors = self._request_embeddings(texts)
-        if len(vectors) != len(texts):
-            raise ProviderError(
-                f"Ollama returned {len(vectors)} embeddings for {len(texts)} texts."
-            )
-        return vectors
+
+        results: List[Optional[List[float]]] = [None] * len(texts)
+        missing_indices: List[int] = []
+        missing_texts: List[str] = []
+        with _EMBED_CACHE_LOCK:
+            for idx, t in enumerate(texts):
+                key = (self.model_name, self.expected_dimension, t)
+                cached = _EMBED_CACHE.get(key)
+                if cached is not None:
+                    _EMBED_CACHE.move_to_end(key)
+                    _EMBED_CACHE_HITS += 1
+                    results[idx] = list(cached)
+                else:
+                    _EMBED_CACHE_MISSES += 1
+                    missing_indices.append(idx)
+                    missing_texts.append(t)
+
+        if missing_texts:
+            fetched = self._request_embeddings(missing_texts)
+            if len(fetched) != len(missing_texts):
+                raise ProviderError(
+                    f"Ollama returned {len(fetched)} embeddings for {len(missing_texts)} texts."
+                )
+            with _EMBED_CACHE_LOCK:
+                for idx, txt, vec in zip(missing_indices, missing_texts, fetched):
+                    key = (self.model_name, self.expected_dimension, txt)
+                    _EMBED_CACHE[key] = list(vec)
+                    _EMBED_CACHE.move_to_end(key)
+                    while len(_EMBED_CACHE) > _EMBED_CACHE_MAX:
+                        _EMBED_CACHE.popitem(last=False)
+                    results[idx] = vec
+
+        return [v for v in results if v is not None]
 
     def is_available(self) -> bool:
         """Return True if Ollama is running and the embedding model is accessible."""

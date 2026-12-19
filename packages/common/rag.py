@@ -6,8 +6,11 @@ are supported through a safe metadata-filtering fallback.
 """
 
 from abc import ABC, abstractmethod
+from collections import OrderedDict
 from copy import deepcopy
 import inspect
+from threading import Lock
+import time
 from typing import Any, Dict, List, Optional
 
 from packages.schemas.models import RAGKnowledgeContext
@@ -298,8 +301,16 @@ class InMemoryKnowledgeRetriever(Retriever):
 class DefaultKnowledgeContextProvider(KnowledgeContextProvider):
     """Build domain-grounded RAG context for the question generator."""
 
-    def __init__(self, retriever: Optional[Retriever] = None):
+    def __init__(self, retriever: Optional[Retriever] = None, cache_ttl_seconds: float = 300.0, cache_max_size: int = 64):
         self.retriever = retriever
+        self._cache_ttl = float(cache_ttl_seconds)
+        self._cache_max = max(0, int(cache_max_size))
+        self._cache_lock = Lock()
+        self._cache: "OrderedDict[tuple[str, str, str], tuple[float, RAGKnowledgeContext]]" = OrderedDict()
+
+    def clear_cache(self) -> None:
+        with self._cache_lock:
+            self._cache.clear()
 
     def get_context(
         self,
@@ -308,6 +319,19 @@ class DefaultKnowledgeContextProvider(KnowledgeContextProvider):
         bloom_level: Optional[str] = None,
     ) -> RAGKnowledgeContext:
         canonical = canonical_domain(domain) or str(domain).strip()
+        level = bloom_level or "Apply"
+        cache_key = (canonical, (topic or "").strip().casefold(), level.casefold())
+
+        if self.retriever is not None and self._cache_ttl > 0 and self._cache_max > 0:
+            now = time.monotonic()
+            with self._cache_lock:
+                entry = self._cache.get(cache_key)
+                if entry is not None and (now - entry[0]) < self._cache_ttl:
+                    self._cache.move_to_end(cache_key)
+                    return deepcopy(entry[1])
+                if entry is not None:
+                    self._cache.pop(cache_key, None)
+
         rubric = DIFFICULTY_RUBRICS.get(
             canonical,
             {
@@ -316,7 +340,6 @@ class DefaultKnowledgeContextProvider(KnowledgeContextProvider):
                 "hard": "A multi-stage problem requiring justified decisions or linked concepts (0.66–1.0).",
             },
         )
-        level = bloom_level or "Apply"
 
         # Keep the fallback examples domain-specific. Physics examples must
         # never be injected into an EE, Chemistry, CS, or Mathematics prompt.
@@ -387,7 +410,7 @@ class DefaultKnowledgeContextProvider(KnowledgeContextProvider):
             ],
         )
 
-        return RAGKnowledgeContext(
+        context = RAGKnowledgeContext(
             taxonomy={"domain": canonical, "topic": topic or "General STEM"},
             topic_info=(
                 f"Core principles of {topic or canonical} within the {canonical} domain. "
@@ -404,3 +427,17 @@ class DefaultKnowledgeContextProvider(KnowledgeContextProvider):
             retrieval_status=retrieval_status,
             retrieval_error=retrieval_error,
         )
+        # Cache only successful non-empty retrievals; never cache failures or empty errors.
+        if (
+            self.retriever is not None
+            and self._cache_ttl > 0
+            and self._cache_max > 0
+            and retrieval_status == "available"
+            and not retrieval_error
+        ):
+            with self._cache_lock:
+                self._cache[cache_key] = (time.monotonic(), deepcopy(context))
+                self._cache.move_to_end(cache_key)
+                while len(self._cache) > self._cache_max:
+                    self._cache.popitem(last=False)
+        return context

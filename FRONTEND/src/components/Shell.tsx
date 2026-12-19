@@ -210,8 +210,13 @@ export function Shell({
     if (!mobileOpen) return
     const prev = document.body.style.overflow
     document.body.style.overflow = 'hidden'
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMobileOpen(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
     return () => {
       document.body.style.overflow = prev
+      window.removeEventListener('keydown', onKeyDown)
     }
   }, [mobileOpen])
 
