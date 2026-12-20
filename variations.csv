@@ -1,0 +1,41 @@
+question,answer_key,difficulty,domain,question_type
+A cyclist covers a distance of 240 m in 12 s. Calculate the velocity of the cyclist.,"20 m/s
+Explanation: Step 1: d = 240.0 m, t = 12.0 s.
+Step 2: Apply v = d / t.
+Step 3: v = 240.0 / 12.0 = 20 m/s.",0.4,Physics,quantitative
+A train covers a distance of 450 m in 15 s. Calculate the velocity of the train.,"30 m/s
+Explanation: Step 1: d = 450.0 m, t = 15.0 s.
+Step 2: Apply v = d / t.
+Step 3: v = 450.0 / 15.0 = 30 m/s.",0.45,Physics,quantitative
+"Given a runner in Physics where distance = 180 and velocity = 20, calculate the time.","9.00 s
+Explanation: Step 1: d = 180.0 m, v = 20.00 m/s.
+Step 2: Apply t = d / v.
+Step 3: t = 180.0 / 20.00 = 9.00 s.",0.5,Physics,quantitative
+A delivery truck covers a distance of 300 m in 15 s. Calculate the velocity of the delivery truck.,"20 m/s
+Explanation: Step 1: d = 300.0 m, t = 15.0 s.
+Step 2: Apply v = d / t.
+Step 3: v = 300.0 / 15.0 = 20 m/s.",0.55,Physics,quantitative
+A boat covers a distance of 120 m in 6 s. Calculate the velocity of the boat.,"20 m/s
+Explanation: Step 1: d = 120.0 m, t = 6.0 s.
+Step 2: Apply v = d / t.
+Step 3: v = 120.0 / 6.0 = 20 m/s.",0.6,Physics,quantitative
+A aircraft covers a distance of 600 m in 20 s. Calculate the velocity of the aircraft.,"30 m/s
+Explanation: Step 1: d = 600.0 m, t = 20.0 s.
+Step 2: Apply v = d / t.
+Step 3: v = 600.0 / 20.0 = 30 m/s.",0.4,Physics,quantitative
+"[Variation #7] golf: For cyclist accelerating along a straight velodrome in the golf configuration where pedal force = 219.00 and secondary parameter = 13.05, calculate the final speed and distance covered.","20 m/s
+Explanation: Step 1: d = 100.0 m, t = 5.0 s.
+Step 2: Apply v = d / t.
+Step 3: v = 100.0 / 5.0 = 20 m/s.",0.45,Physics,quantitative
+A motorcycle covers a distance of 360 m in 12 s. Calculate the velocity of the motorcycle.,"30 m/s
+Explanation: Step 1: d = 360.0 m, t = 12.0 s.
+Step 2: Apply v = d / t.
+Step 3: v = 360.0 / 12.0 = 30 m/s.",0.5,Physics,quantitative
+A bobsled covers a distance of 250 m in 10 s. Calculate the velocity of the bobsled.,"25 m/s
+Explanation: Step 1: d = 250.0 m, t = 10.0 s.
+Step 2: Apply v = d / t.
+Step 3: v = 250.0 / 10.0 = 25 m/s.",0.55,Physics,quantitative
+"[Variation #10] juliet: For particle in uniform circular motion in the juliet configuration where rotation radius = 405.00 and secondary parameter = 33.00, calculate the centripetal acceleration and speed.","15 m/s
+Explanation: Step 1: d = 150.0 m, t = 10.0 s.
+Step 2: Apply v = d / t.
+Step 3: v = 150.0 / 10.0 = 15 m/s.",0.6,Physics,quantitative
