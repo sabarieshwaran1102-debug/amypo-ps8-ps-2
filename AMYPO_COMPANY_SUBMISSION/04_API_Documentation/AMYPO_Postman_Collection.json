@@ -1,0 +1,1937 @@
+{
+  "info": {
+    "name": "AMYPO PS8 + PS2 API Collection (v2.0.0)",
+    "description": "Official Postman Collection v2.1.0 for AMYPO v2.0.0 covering all 45 unique endpoints across System Health, PS8 Question Generation, Question Bank, Question Retrieval, Review Queue, Export, PS2 AI Verification, Verification History, Verification Review, and Authentication & Administration.\n\nNote: PS2 reliability scores and hallucination estimates are uncalibrated heuristic indicators, not statistically calibrated probabilities.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://localhost:8000",
+      "type": "string"
+    },
+    {
+      "key": "access_token",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "generation_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "verification_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "question_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "candidate_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "assessment_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "job_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "review_id",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "claim_id",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "System Health",
+      "description": "Service liveness, component readiness, subsystem health probes, academic domains, and live dashboard aggregates.",
+      "item": [
+        {
+          "name": "Dashboard aggregate statistics (GET /dashboard/stats)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/dashboard/stats",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "dashboard",
+                "stats"
+              ]
+            },
+            "description": "Returns live SQLite aggregates across runs, acceptance/duplicate rates, claim statuses, difficulty bands, domain breakdowns, trends, active jobs, and assessments. Owner-scoped for non-admin users when `AUTH_ENABLED=true`.\n\n**Auth:** Optional Bearer JWT when `AUTH_ENABLED=false`; required (with owner-or-admin scoping) when `AUTH_ENABLED=true`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List academic domains (GET /domains)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/domains",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "domains"
+              ]
+            },
+            "description": "Returns the five canonical academic domains supported across generation, retrieval, and assessments.\n\n**Auth:** Public (no token required).",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Summary health check (GET /health)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/health",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "health"
+              ]
+            },
+            "description": "Probes SQLite (`SELECT 1`) and configured LLM/embedding providers, reporting version `2.0.0`, environment, `auth_enabled`, and `rate_limit_enabled`. Always returns HTTP `200` with `status: healthy|degraded`.\n\n**Auth:** Public (no token required).",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Liveness probe (GET /health/live)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/health/live",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "health",
+                "live"
+              ]
+            },
+            "description": "Lightweight liveness probe confirming the FastAPI process is responsive without calling Ollama or SQLite. Used by Docker Compose healthcheck.\n\n**Auth:** Public (no token required).",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Component readiness probe (GET /health/ready)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/health/ready",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "health",
+                "ready"
+              ]
+            },
+            "description": "Detailed readiness probe reporting `api`, `database`, `llm_provider`, `embedding_provider`, `rag`, `verification`, and `coding_sandbox` status. Returns HTTP `503` when the database is unavailable.\n\n**Auth:** Public (no token required).",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Coding sandbox health (GET /sandbox/health)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/sandbox/health",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "sandbox",
+                "health"
+              ]
+            },
+            "description": "Reports `docker_available`, execution mode (`docker_isolated` or `static_ast_only`), `host_execution_allowed: false`, and container resource limits.\n\n**Auth:** Public (no token required).",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PS2 verification subsystem health (GET /verification/health)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/verification/health",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "verification",
+                "health"
+              ]
+            },
+            "description": "Reports PS2 verification status, mode (`deterministic+optional_local_nli`), retrieval availability, and official PS2 alias support (`response_text` / `source_context`).\n\n**Auth:** Public (no token required).",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "PS8 Question Generation",
+      "description": "Synchronous and background PS8 question variation generation, single-candidate regeneration, repair records, and AST/Docker coding execution.",
+      "item": [
+        {
+          "name": "Execute coding question in sandbox (POST /coding/execute)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/coding/execute",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "coding",
+                "execute"
+              ]
+            },
+            "description": "Applies static AST policy checks first (`policy_rejected` on disallowed imports/builtins/dunders), then executes in an isolated Docker container when available. Returns `status: sandbox_unavailable` without host execution if Docker is absent. Note: duplicate decorator exists in `apps/api/routes.py` (L1052 & L1713).\n\n**Auth (when `AUTH_ENABLED=true`):** Bearer JWT required; allowed roles: `admin`, `instructor`, `reviewer`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"def add(a, b):\\n    return a + b\\n\",\n  \"test_cases\": [\n    {\n      \"input\": \"add(2, 3)\",\n      \"expected_output\": \"5\",\n      \"is_hidden\": false\n    },\n    {\n      \"input\": \"add(-1, 4)\",\n      \"expected_output\": \"3\",\n      \"is_hidden\": true\n    }\n  ],\n  \"function_signature\": \"def add(a: int, b: int) -> int\",\n  \"timeout_seconds\": 5.0,\n  \"run_id\": \"{{generation_id}}\",\n  \"candidate_id\": \"{{candidate_id}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List coding executions for candidate (GET /coding/executions/{candidate_id})",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/coding/executions/{{candidate_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "coding",
+                "executions",
+                "{{candidate_id}}"
+              ]
+            },
+            "description": "Lists persisted coding sandbox execution records linked to a `candidate_id` or `variation_id`. Owner-scoped when `AUTH_ENABLED=true`. Note: duplicate decorator exists in `apps/api/routes.py` (L1106 & L1767).\n\n**Auth:** Optional Bearer JWT when `AUTH_ENABLED=false`; required (with owner-or-admin scoping) when `AUTH_ENABLED=true`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Generate question variations (sync) (POST /generate)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/generate?question_type=quantitative&include_run_metadata=true",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "generate"
+              ],
+              "query": [
+                {
+                  "key": "question_type",
+                  "value": "quantitative",
+                  "description": "quantitative|mcq|fill_blank|coding|descriptive"
+                },
+                {
+                  "key": "topic",
+                  "value": "Kinematics",
+                  "disabled": true
+                },
+                {
+                  "key": "auto_verify",
+                  "value": "false",
+                  "disabled": true
+                },
+                {
+                  "key": "include_run_metadata",
+                  "value": "true",
+                  "description": "Include run_id and counts in JSON body"
+                }
+              ]
+            },
+            "description": "Executes the PS8 generation pipeline synchronously and persists run/candidates/RAG provenance. By default returns the 3-key PS8 contract `{ variations, duplicate_rate, selection }` plus headers `X-AMYPO-Run-Id`, `X-AMYPO-Status`, `X-AMYPO-Accepted-Count`, `X-AMYPO-Rejected-Count`, and `X-AMYPO-Verification-Status`. Pass `include_run_metadata=true` to include those fields in JSON.\n\n**Auth (when `AUTH_ENABLED=true`):** Bearer JWT required; allowed roles: `admin`, `instructor`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"seed_question\": \"A car travels 240 m in 12 s at constant speed. Calculate its velocity.\",\n  \"domain\": \"Physics\",\n  \"count\": 2,\n  \"target_difficulty\": 0.5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  const runHdr = pm.response.headers.get('X-AMYPO-Run-Id');",
+                  "  if (runHdr) pm.collectionVariables.set('generation_id', runHdr);",
+                  "  const data = pm.response.json();",
+                  "  if (data.run_id) pm.collectionVariables.set('generation_id', data.run_id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List generation jobs (GET /generation-jobs)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/generation-jobs",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "generation-jobs"
+              ]
+            },
+            "description": "Lists recent background generation jobs. Owner-scoped for non-admin users when `AUTH_ENABLED=true`.\n\n**Auth:** Optional Bearer JWT when `AUTH_ENABLED=false`; required (with owner-or-admin scoping) when `AUTH_ENABLED=true`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Create background generation job (POST /generation-jobs)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/generation-jobs",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "generation-jobs"
+              ]
+            },
+            "description": "Queues a bounded background PS8 generation job (`ThreadPoolExecutor(max_workers=2)`) and immediately returns HTTP `202` with job record (`QUEUED`).\n\n**Auth (when `AUTH_ENABLED=true`):** Bearer JWT required; allowed roles: `admin`, `instructor`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"seed_question\": \"A cyclist covers 180 m in 9 s at uniform speed. Find the velocity.\",\n  \"domain\": \"Physics\",\n  \"count\": 4,\n  \"target_difficulty\": 0.5,\n  \"question_type\": \"quantitative\",\n  \"topic\": \"Kinematics\",\n  \"subtopic\": \"Average Velocity\",\n  \"learning_objective\": \"Compute constant velocity from distance and time.\",\n  \"auto_verify\": true,\n  \"semantic_consistency\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 202) {",
+                  "  const data = pm.response.json();",
+                  "  if (data.id) pm.collectionVariables.set('job_id', data.id);",
+                  "  if (data.job_id) pm.collectionVariables.set('job_id', data.job_id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get generation job status (GET /generation-jobs/{job_id})",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/generation-jobs/{{job_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "generation-jobs",
+                "{{job_id}}"
+              ]
+            },
+            "description": "Returns live progress (`QUEUED`, `RUNNING`, `VALIDATING`, `VERIFYING`, `COMPLETED`, `PARTIAL`, `FAILED`, `CANCELLED`), `progress_pct`, `stage_message`, and counters. Enforces owner-or-admin access when `AUTH_ENABLED=true`.\n\n**Auth:** Optional Bearer JWT when `AUTH_ENABLED=false`; required (with owner-or-admin scoping) when `AUTH_ENABLED=true`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Cancel background generation job (POST /generation-jobs/{job_id}/cancel)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/generation-jobs/{{job_id}}/cancel",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "generation-jobs",
+                "{{job_id}}",
+                "cancel"
+              ]
+            },
+            "description": "Requests graceful cancellation before the next generation attempt or candidate step. Enforces owner-or-admin access when `AUTH_ENABLED=true`.\n\n**Auth (when `AUTH_ENABLED=true`):** Bearer JWT required; allowed roles: `admin`, `instructor`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Save candidate repair attempt (POST /repairs)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/repairs",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "repairs"
+              ]
+            },
+            "description": "Persists a candidate repair record documenting the failed validation, strategy, repaired question/answer, and validation outcome.\n\n**Auth (when `AUTH_ENABLED=true`):** Bearer JWT required; allowed roles: `admin`, `reviewer`, `instructor`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"candidate_id\": \"{{candidate_id}}\",\n  \"generation_job_id\": \"{{job_id}}\",\n  \"original_question\": \"Calculate the speed of a train covering 100 m in 5 s.\",\n  \"original_answer\": \"25 m/s\",\n  \"failed_validation\": \"answer_key_mismatch\",\n  \"failure_explanation\": \"Expected 100 / 5 = 20 m/s, received 25 m/s.\",\n  \"affected_dimension\": \"answer_correctness\",\n  \"repair_strategy\": \"deterministic_solver_recompute\",\n  \"repaired_question\": \"Calculate the speed of a train covering 100 m in 5 s.\",\n  \"repaired_answer\": \"20 m/s\",\n  \"attempt_number\": 1,\n  \"validation_result\": {\n    \"is_valid\": true,\n    \"answer_valid\": true\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List candidate repair history (GET /repairs/{candidate_id})",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/repairs/{{candidate_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "repairs",
+                "{{candidate_id}}"
+              ]
+            },
+            "description": "Lists saved repair attempts associated with a `candidate_id`.\n\n**Auth (when `AUTH_ENABLED=true`):** Bearer JWT required; allowed roles: `admin`, `reviewer`, `instructor`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Regenerate single candidate (POST /runs/{run_id}/candidates/{candidate_id}/regenerate)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/runs/{{generation_id}}/candidates/{{candidate_id}}/regenerate",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "runs",
+                "{{generation_id}}",
+                "candidates",
+                "{{candidate_id}}",
+                "regenerate"
+              ]
+            },
+            "description": "Generates one replacement candidate under the same `run_id` and updates integration/provenance links. Enforces owner-or-admin access when `AUTH_ENABLED=true`.\n\n**Auth (when `AUTH_ENABLED=true`):** Bearer JWT required; allowed roles: `admin`, `instructor`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Question Bank",
+      "description": "Candidate approval/rejection workflows, bulk approval, and persistent assessment creation, listing, retrieval, and updates.",
+      "item": [
+        {
+          "name": "Create or generate assessment (POST /assessment)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/assessment",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "assessment"
+              ]
+            },
+            "description": "Generates and persists a new assessment blueprint/question set, or assembles one from existing `source_variation_ids` with duplicate warnings.\n\n**Auth (when `AUTH_ENABLED=true`):** Bearer JWT required; allowed roles: `admin`, `instructor`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Kinematics Practice Quiz\",\n  \"domain\": \"Physics\",\n  \"topic\": \"Kinematics\",\n  \"total_questions\": 4,\n  \"difficulty_distribution\": {\n    \"easy\": 0.25,\n    \"medium\": 0.5,\n    \"hard\": 0.25\n  },\n  \"question_types\": [\n    \"quantitative\",\n    \"mcq\"\n  ],\n  \"learning_objective\": \"Apply v = d / t to uniform motion problems.\",\n  \"bloom_level\": \"Apply\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json();",
+                  "  if (data.id) pm.collectionVariables.set('assessment_id', data.id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List saved assessments (GET /assessments)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/assessments?page=1&page_size=20",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "assessments"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "page_size",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": "Returns paginated saved assessments with optional `domain` filtering. Owner-scoped for non-admin users when `AUTH_ENABLED=true`.\n\n**Auth:** Optional Bearer JWT when `AUTH_ENABLED=false`; required (with owner-or-admin scoping) when `AUTH_ENABLED=true`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json();",
+                  "  if (data.items && data.items.length > 0) pm.collectionVariables.set('assessment_id', data.items[0].id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get assessment by ID (GET /assessments/{assessment_id})",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/assessments/{{assessment_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "assessments",
+                "{{assessment_id}}"
+              ]
+            },
+            "description": "Returns a saved assessment including linked `source_run_id`, `source_candidate_id`, and `source_variation_id`. Enforces owner-or-admin access when `AUTH_ENABLED=true`.\n\n**Auth:** Optional Bearer JWT when `AUTH_ENABLED=false`; required (with owner-or-admin scoping) when `AUTH_ENABLED=true`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Update assessment metadata (PATCH /assessments/{assessment_id})",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/assessments/{{assessment_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "assessments",
+                "{{assessment_id}}"
+              ]
+            },
+            "description": "Updates an assessment's `title`, `approval_status`, or `question_order`. Enforces owner-or-admin access when `AUTH_ENABLED=true`.\n\n**Auth (when `AUTH_ENABLED=true`):** Bearer JWT required; allowed roles: `admin`, `instructor`, `reviewer`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Kinematics Practice Quiz (Reviewed)\",\n  \"approval_status\": \"approved\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Bulk approve accepted candidates (POST /runs/{run_id}/candidates/bulk-approve)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/runs/{{generation_id}}/candidates/bulk-approve",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "runs",
+                "{{generation_id}}",
+                "candidates",
+                "bulk-approve"
+              ]
+            },
+            "description": "Approves accepted candidates in a generation run, optionally filtered by `candidate_ids` or `only_verified: true`.\n\n**Auth (when `AUTH_ENABLED=true`):** Bearer JWT required; allowed roles: `admin`, `instructor`, `reviewer`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"only_verified\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Update candidate approval status (PATCH /runs/{run_id}/candidates/{candidate_id})",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/runs/{{generation_id}}/candidates/{{candidate_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "runs",
+                "{{generation_id}}",
+                "candidates",
+                "{{candidate_id}}"
+              ]
+            },
+            "description": "Updates a candidate's `approval_status` (`pending | approved | rejected`). Rejected candidates cannot be approved directly without regeneration (HTTP `422`).\n\n**Auth (when `AUTH_ENABLED=true`):** Bearer JWT required; allowed roles: `admin`, `instructor`, `reviewer`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"approval_status\": \"approved\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Question Retrieval",
+      "description": "Paginated persistent generation runs, candidate listings with stored RAG provenance, and the global searchable Question Library.",
+      "item": [
+        {
+          "name": "Search persistent Question Library (GET /questions)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/questions?page=1&page_size=20",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "questions"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "page_size",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": "Global searchable Question Library with filters for `domain`, `topic`, `question_type`, `difficulty_band`, `verification_status`, `approval_status`, `include_rejected`, `run_id`, and `search`.\n\n**Auth:** Optional Bearer JWT when `AUTH_ENABLED=false`; required (with owner-or-admin scoping) when `AUTH_ENABLED=true`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json();",
+                  "  if (data.items && data.items.length > 0) {",
+                  "    pm.collectionVariables.set('question_id', data.items[0].id);",
+                  "    if (data.items[0].run_id) pm.collectionVariables.set('generation_id', data.items[0].run_id);",
+                  "    if (data.items[0].candidate_id) pm.collectionVariables.set('candidate_id', data.items[0].candidate_id);",
+                  "  }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List generation runs (GET /runs)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/runs?page=1&page_size=20",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "runs"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "page_size",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": "Paginated persistent generation run history supporting filtering by `domain`, `status`, `question_type`, `verification_status`, and `search`, plus sorting.\n\n**Auth:** Optional Bearer JWT when `AUTH_ENABLED=false`; required (with owner-or-admin scoping) when `AUTH_ENABLED=true`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json();",
+                  "  if (data.items && data.items.length > 0) pm.collectionVariables.set('generation_id', data.items[0].id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get generation run details (GET /runs/{run_id})",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/runs/{{generation_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "runs",
+                "{{generation_id}}"
+              ]
+            },
+            "description": "Returns generation run metadata along with approved, pending, verified, and stored-rejected candidate counts. Enforces owner-or-admin access when `AUTH_ENABLED=true`.\n\n**Auth:** Optional Bearer JWT when `AUTH_ENABLED=false`; required (with owner-or-admin scoping) when `AUTH_ENABLED=true`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List candidates for a run (GET /runs/{run_id}/candidates)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/runs/{{generation_id}}/candidates?state=accepted&page=1&page_size=50",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "runs",
+                "{{generation_id}}",
+                "candidates"
+              ],
+              "query": [
+                {
+                  "key": "state",
+                  "value": "accepted"
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "page_size",
+                  "value": "50"
+                }
+              ]
+            },
+            "description": "Paginated candidates for a run (`state=all|accepted|rejected|pending`) including stored `retrieved_evidence` and verification/validation summaries.\n\n**Auth:** Optional Bearer JWT when `AUTH_ENABLED=false`; required (with owner-or-admin scoping) when `AUTH_ENABLED=true`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json();",
+                  "  if (data.items && data.items.length > 0) {",
+                  "    if (data.items[0].id) pm.collectionVariables.set('question_id', data.items[0].id);",
+                  "    if (data.items[0].candidate_id) pm.collectionVariables.set('candidate_id', data.items[0].candidate_id);",
+                  "  }",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Review Queue",
+      "description": "PS8 low-confidence or flagged candidate review queue listing and status decisions (pending, approved, rejected).",
+      "item": [
+        {
+          "name": "List PS8 review queue items (GET /reviews)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/reviews",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reviews"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "pending",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Returns low-confidence or flagged variations stored in `review_items`, optionally filtered by `status` (`pending | approved | rejected`).\n\n**Auth (when `AUTH_ENABLED=true`):** Bearer JWT required; allowed roles: `admin`, `reviewer`, `instructor`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json();",
+                  "  if (data.reviews && data.reviews.length > 0) pm.collectionVariables.set('review_id', data.reviews[0].id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update review queue item status (PATCH /reviews/{review_id})",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/reviews/{{review_id}}?status=approved",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "reviews",
+                "{{review_id}}"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "approved",
+                  "description": "pending | approved | rejected"
+                }
+              ]
+            },
+            "description": "Sets a review item's `status` query parameter to `pending`, `approved`, or `rejected`.\n\n**Auth (when `AUTH_ENABLED=true`):** Bearer JWT required; allowed roles: `admin`, `reviewer`, `instructor`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Export",
+      "description": "Export accepted (or approved-only) variations for a generation run as JSON, CSV, or amypo-lms-v1 JSON.",
+      "item": [
+        {
+          "name": "Export generation run (JSON / CSV / LMS) (GET /runs/{run_id}/export/{export_format})",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/runs/{{generation_id}}/export/lms?approved_only=false",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "runs",
+                "{{generation_id}}",
+                "export",
+                "lms"
+              ],
+              "query": [
+                {
+                  "key": "approved_only",
+                  "value": "false"
+                }
+              ]
+            },
+            "description": "Exports accepted (or `?approved_only=true`) candidates for a run as `json`, `csv`, or `lms` (`amypo-lms-v1` JSON package with Canvas/Moodle-friendly fields and provenance).\n\n**Auth:** Optional Bearer JWT when `AUTH_ENABLED=false`; required (with owner-or-admin scoping) when `AUTH_ENABLED=true`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "PS2 AI Verification",
+      "description": "Claim-level hallucination detection, deterministic evaluation metrics, independent sample consistency, and provenance-grounded run verification. All reliability/hallucination scores are uncalibrated heuristic indicators.",
+      "item": [
+        {
+          "name": "Compute deterministic evaluation metrics (POST /evaluate)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/evaluate",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "evaluate"
+              ]
+            },
+            "description": "Computes deterministic lexical/evidence indicators (`faithfulness`, `answer_relevance`, `context_precision`, `context_recall`, `answer_correctness`, `citation_validity`) and saves a verification report.\n\n**Auth:** Optional Bearer JWT when `AUTH_ENABLED=false`; required (with owner-or-admin scoping) when `AUTH_ENABLED=true`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question\": \"What is the voltage when I = 2 A and R = 10 ohms?\",\n  \"answer\": \"Using Ohm's law (V = I * R), the voltage is 20 V.\",\n  \"reference_answer\": \"20 V\",\n  \"evidence\": [\n    {\n      \"source\": \"data/knowledge_base/electrical_engineering/circuits.md\",\n      \"page\": 1,\n      \"text\": \"Ohm's law states V = I * R. With I = 2 A and R = 10 ohms, V = 20 V.\"\n    }\n  ],\n  \"domain\": \"Electrical Engineering\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Verify candidates for a run (POST /runs/{run_id}/verify)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/runs/{{generation_id}}/verify",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "runs",
+                "{{generation_id}}",
+                "verify"
+              ]
+            },
+            "description": "Runs `CandidateVerificationService` strictly against each candidate's stored `GenerationEvidenceDB` passages.\n\n**Auth (when `AUTH_ENABLED=true`):** Bearer JWT required; allowed roles: `admin`, `instructor`, `reviewer`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"only_accepted\": true,\n  \"semantic_consistency\": false,\n  \"allow_deterministic_nli_fallback\": true,\n  \"force_rerun\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Compare independent answer samples (POST /verification/consistency)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/verification/consistency",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "verification",
+                "consistency"
+              ]
+            },
+            "description": "Compares 2–10 independent answer samples lexically and optionally via local NLI (`semantic: true`). Independent sample agreement is reported separately from factual evidence support.\n\n**Auth:** Public (no token required).",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"samples\": [\n    \"The velocity is 20 m/s using v = d / t.\",\n    \"Applying v = d / t gives 240 / 12 = 20 m/s.\"\n  ],\n  \"semantic\": false,\n  \"allow_deterministic_nli_fallback\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Verify answer against evidence (PS2) (POST /verify)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/verify",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "verify"
+              ]
+            },
+            "description": "Accepts AMYPO fields (`question`, `answer`, `domain`, `evidence`, `samples`, `semantic_consistency`, `allow_deterministic_nli_fallback`, `top_k`) and official PS2 v1.0 aliases (`response_text`, `source_context`). When `answer` is sent without `response_text`, `question` is required (`422`). **Reliability and hallucination scores are uncalibrated heuristic indicators, not calibrated probabilities.**\n\n**Auth:** Optional Bearer JWT when `AUTH_ENABLED=false`; required (with owner-or-admin scoping) when `AUTH_ENABLED=true`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"question\": \"A car travels 240 m in 12 s. What is its velocity?\",\n  \"answer\": \"The car travels at a constant velocity of 20 m/s.\",\n  \"domain\": \"Physics\",\n  \"evidence\": [\n    {\n      \"source\": \"data/knowledge_base/physics/kinematics.md\",\n      \"page\": 1,\n      \"text\": \"Velocity is defined as displacement divided by elapsed time: v = d / t. For 240 m in 12 s, v = 20 m/s.\"\n    }\n  ],\n  \"semantic_consistency\": false,\n  \"allow_deterministic_nli_fallback\": true,\n  \"top_k\": 3\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json();",
+                  "  if (data.id) pm.collectionVariables.set('verification_id', data.id);",
+                  "  if (data.claims && data.claims.length > 0 && data.claims[0].id) pm.collectionVariables.set('claim_id', data.claims[0].id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Verification History",
+      "description": "Paginated PS2 verification reports, individual report retrieval, and append-only per-candidate verification histories.",
+      "item": [
+        {
+          "name": "Get candidate verification history (GET /runs/{run_id}/candidates/{candidate_id}/verification-history)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/runs/{{generation_id}}/candidates/{{candidate_id}}/verification-history",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "runs",
+                "{{generation_id}}",
+                "candidates",
+                "{{candidate_id}}",
+                "verification-history"
+              ]
+            },
+            "description": "Returns the append-only verification attempt history for a specific candidate inside a run.\n\n**Auth:** Optional Bearer JWT when `AUTH_ENABLED=false`; required (with owner-or-admin scoping) when `AUTH_ENABLED=true`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List verification report history (GET /verification/history)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/verification/history?page=1&page_size=20",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "verification",
+                "history"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "page_size",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": "Returns paginated persisted PS2 verification reports. Owner-scoped for non-admin users when `AUTH_ENABLED=true`.\n\n**Auth:** Optional Bearer JWT when `AUTH_ENABLED=false`; required (with owner-or-admin scoping) when `AUTH_ENABLED=true`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json();",
+                  "  if (data.items && data.items.length > 0) pm.collectionVariables.set('verification_id', data.items[0].id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get verification report by ID (GET /verification/{verification_id})",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/verification/{{verification_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "verification",
+                "{{verification_id}}"
+              ]
+            },
+            "description": "Retrieves a stored PS2 verification report including claims, excerpts, and heuristic scores. Enforces owner-or-admin access when `AUTH_ENABLED=true`.\n\n**Auth:** Optional Bearer JWT when `AUTH_ENABLED=false`; required (with owner-or-admin scoping) when `AUTH_ENABLED=true`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Verification Review",
+      "description": "Human review queue for flagged PS2 claims, reviewer decisions, and append-only claim review audit history.",
+      "item": [
+        {
+          "name": "List pending PS2 claim reviews (GET /verification/reviews)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/verification/reviews",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "verification",
+                "reviews"
+              ]
+            },
+            "description": "Lists pending claim review records (static path registered before `/{verification_id}`). Owner-scoped for non-admin users when `AUTH_ENABLED=true`.\n\n**Auth:** Optional Bearer JWT when `AUTH_ENABLED=false`; required (with owner-or-admin scoping) when `AUTH_ENABLED=true`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json();",
+                  "  if (data.reviews && data.reviews.length > 0 && data.reviews[0].id) pm.collectionVariables.set('claim_id', data.reviews[0].id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Submit human decision for claim (PATCH /verification/reviews/{claim_id})",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/verification/reviews/{{claim_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "verification",
+                "reviews",
+                "{{claim_id}}"
+              ]
+            },
+            "description": "Persists reviewer decision (`approved | rejected | corrected`) and optional notes without overwriting automated PS2 scores.\n\n**Auth (when `AUTH_ENABLED=true`):** Bearer JWT required; allowed roles: `admin`, `reviewer`, `instructor`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decision\": \"approved\",\n  \"notes\": \"Verified against course kinematics reference notes.\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get claim review audit history (GET /verification/reviews/{claim_id}/history)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/verification/reviews/{{claim_id}}/history",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "verification",
+                "reviews",
+                "{{claim_id}}",
+                "history"
+              ]
+            },
+            "description": "Returns the append-only reviewer decision audit history for a specific claim.\n\n**Auth (when `AUTH_ENABLED=true`):** Bearer JWT required; allowed roles: `admin`, `reviewer`, `instructor`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Authentication and Administration",
+      "description": "Environment-gated JWT/bcrypt authentication (AUTH_ENABLED=true|false), RBAC profile lookup, and admin-only WAL-safe backup listing.",
+      "item": [
+        {
+          "name": "List WAL-safe SQLite backups (GET /admin/backups)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/admin/backups",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "admin",
+                "backups"
+              ]
+            },
+            "description": "Lists available WAL-safe SQLite backup manifests created by `scripts/backup_db.py`. Requires `admin` role when `AUTH_ENABLED=true`.\n\n**Auth (when `AUTH_ENABLED=true`):** Bearer JWT required; allowed roles: `admin`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Authenticate and obtain JWT token (POST /auth/login)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/auth/login",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Validates credentials and returns an HS256 bearer `access_token`.\n\n**Auth:** Public (no token required).",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username_or_email\": \"instructor@example.edu\",\n  \"password\": \"StrongPassword123!\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  const data = pm.response.json();",
+                  "  if (data.access_token) pm.collectionVariables.set('access_token', data.access_token);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get current authenticated user (GET /auth/me)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/auth/me",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "me"
+              ]
+            },
+            "description": "Validates the supplied Bearer token and returns `{ authenticated, auth_enabled, user }`.\n\n**Auth:** Optional Bearer JWT when `AUTH_ENABLED=false`; required (with owner-or-admin scoping) when `AUTH_ENABLED=true`.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{access_token}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Register user account (POST /auth/register)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/v1/auth/register",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Creates a user account with `bcrypt` password hashing (minimum 8 chars). Self-assigning `admin` is blocked (`403`) once an admin exists.\n\n**Auth:** Public (no token required).",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"instructor@example.edu\",\n  \"username\": \"faculty_physics\",\n  \"password\": \"StrongPassword123!\",\n  \"role\": \"instructor\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get authentication status (GET /auth/status)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/api/v1/auth/status",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "auth",
+                "status"
+              ]
+            },
+            "description": "Reports whether `AUTH_ENABLED` is active and lists valid RBAC roles (`admin`, `instructor`, `reviewer`).\n\n**Auth:** Public (no token required).",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}

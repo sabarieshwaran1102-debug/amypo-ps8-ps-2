@@ -1,0 +1,3516 @@
+openapi: 3.1.0
+info:
+  title: AMYPO API
+  version: 2.0.0
+  summary: Unified PS8 Question Variation Generation, RAG Provenance & PS2 AI Hallucination Verification API
+  description: 'Official OpenAPI 3.1.0 specification extracted from the live FastAPI `2.0.0` application (`apps/api/main.py`)
+    and enriched with RBAC security metadata, tags, realistic examples, and error responses.
+
+
+    **Important Disclosures:**
+
+    - PS2 reliability scores and `hallucination_probability` / `hallucination_estimate` values are **uncalibrated
+    heuristic indicators**, not statistically calibrated probabilities of factual truth.
+
+    - Authentication is environment-gated via `AUTH_ENABLED=true|false` (defaults to `false` for backward compatibility
+    with unauthenticated PS8/PS2 evaluations).
+
+    - `apps/api/routes.py` contains duplicate decorator registrations for `/sandbox/health`, `/coding/execute`,
+    and `/coding/executions/{candidate_id}` (L1046–L1107 and L1707–L1768); each unique `(method, path)` operation
+    is documented once here.'
+  license:
+    name: Hackathon Submission Documentation
+paths:
+  /api/v1/auth/status:
+    get:
+      tags:
+      - Authentication and Administration
+      summary: Get authentication status
+      operationId: auth_status_api_v1_auth_status_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+              example:
+                auth_enabled: false
+                roles:
+                - admin
+                - instructor
+                - reviewer
+      security: []
+      description: 'Reports whether `AUTH_ENABLED` is active and lists valid RBAC roles (`admin`, `instructor`,
+        `reviewer`).
+
+
+        **Auth:** Public (no token required).'
+  /api/v1/auth/register:
+    post:
+      tags:
+      - Authentication and Administration
+      summary: Register user account
+      operationId: register_user_api_v1_auth_register_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthRegisterRequest'
+            example:
+              email: instructor@example.edu
+              username: faculty_physics
+              password: StrongPassword123!
+              role: instructor
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '403':
+          description: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+        '409':
+          description: Conflict — resource already exists (e.g., duplicate email or username).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Conflict — resource already exists (e.g., duplicate email or username).
+      security: []
+      description: 'Creates a user account with `bcrypt` password hashing (minimum 8 chars). Self-assigning `admin`
+        is blocked (`403`) once an admin exists.
+
+
+        **Auth:** Public (no token required).'
+  /api/v1/auth/login:
+    post:
+      tags:
+      - Authentication and Administration
+      summary: Authenticate and obtain JWT token
+      operationId: login_user_api_v1_auth_login_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuthLoginRequest'
+            example:
+              username_or_email: instructor@example.edu
+              password: StrongPassword123!
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokenResponse'
+              example:
+                access_token: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.example
+                token_type: bearer
+                user:
+                  id: u-example-001
+                  email: instructor@example.edu
+                  username: faculty_physics
+                  role: instructor
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+      security: []
+      description: 'Validates credentials and returns an HS256 bearer `access_token`.
+
+
+        **Auth:** Public (no token required).'
+  /api/v1/auth/me:
+    get:
+      tags:
+      - Authentication and Administration
+      summary: Get current authenticated user
+      operationId: get_me_api_v1_auth_me_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+              example:
+                authenticated: true
+                auth_enabled: true
+                user:
+                  id: u-example-001
+                  email: instructor@example.edu
+                  username: faculty_physics
+                  role: instructor
+        '401':
+          description: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+      security:
+      - {}
+      - BearerAuth: []
+      description: 'Validates the supplied Bearer token and returns `{ authenticated, auth_enabled, user }`.
+
+
+        **Auth:** Optional Bearer JWT when `AUTH_ENABLED=false`; required (with owner-or-admin scoping) when `AUTH_ENABLED=true`.'
+  /api/v1/verify:
+    post:
+      tags:
+      - PS2 AI Verification
+      summary: Verify answer against evidence (PS2)
+      description: 'Accepts AMYPO fields (`question`, `answer`, `domain`, `evidence`, `samples`, `semantic_consistency`,
+        `allow_deterministic_nli_fallback`, `top_k`) and official PS2 v1.0 aliases (`response_text`, `source_context`).
+        When `answer` is sent without `response_text`, `question` is required (`422`). **Reliability and hallucination
+        scores are uncalibrated heuristic indicators, not calibrated probabilities.**
+
+
+        **Auth:** Optional Bearer JWT when `AUTH_ENABLED=false`; required (with owner-or-admin scoping) when `AUTH_ENABLED=true`.'
+      operationId: verify_response_api_v1_verify_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerificationRequest'
+            example:
+              question: A car travels 240 m in 12 s. What is its velocity?
+              answer: The car travels at a constant velocity of 20 m/s.
+              domain: Physics
+              evidence:
+              - source: data/knowledge_base/physics/kinematics.md
+                page: 1
+                text: 'Velocity is defined as displacement divided by elapsed time: v = d / t. For 240 m in 12 s,
+                  v = 20 m/s.'
+              semantic_consistency: false
+              allow_deterministic_nli_fallback: true
+              top_k: 3
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+              example:
+                id: ver-example-001
+                question: A car travels 240 m in 12 s. What is its velocity?
+                answer: The car travels at a constant velocity of 20 m/s.
+                verdict: trustworthy
+                reliability_score: 0.85
+                hallucination_probability: 0.15
+                score_calibration_note: Aggregate heuristic score; not a calibrated probability.
+                reliability:
+                  score: 0.85
+                  status: supported
+                  verdict: trustworthy
+                  hallucination_estimate: 0.15
+                  reason: Aggregate heuristic score; not a calibrated probability.
+                claims:
+                - id: claim-001
+                  claim: The car travels at a constant velocity of 20 m/s.
+                  status: supported
+                  score: 0.85
+                  reason: Lexical overlap with retrieved evidence; not a calibrated probability.
+                  verification_method: deterministic
+                  supporting_evidence:
+                  - source: supplied
+                    excerpt: For 240 m in 12 s, v = 20 m/s.
+                  contradicting_evidence: []
+                flagged_claims: []
+                limitations:
+                - Aggregate heuristic score; not a calibrated probability.
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+        '413':
+          description: Request payload exceeds MAX_REQUEST_BODY_BYTES (default 2,097,152 bytes).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Request payload exceeds MAX_REQUEST_BODY_BYTES (default 2,097,152 bytes).
+        '429':
+          description: 'Rate limit exceeded (when RATE_LIMIT_ENABLED=true); Retry-After: 60.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: 'Rate limit exceeded (when RATE_LIMIT_ENABLED=true); Retry-After: 60.'
+      security:
+      - {}
+      - BearerAuth: []
+  /api/v1/evaluate:
+    post:
+      tags:
+      - PS2 AI Verification
+      summary: Compute deterministic evaluation metrics
+      description: 'Computes deterministic lexical/evidence indicators (`faithfulness`, `answer_relevance`, `context_precision`,
+        `context_recall`, `answer_correctness`, `citation_validity`) and saves a verification report.
+
+
+        **Auth:** Optional Bearer JWT when `AUTH_ENABLED=false`; required (with owner-or-admin scoping) when `AUTH_ENABLED=true`.'
+      operationId: evaluate_response_api_v1_evaluate_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EvaluationRequest'
+            example:
+              question: What is the voltage when I = 2 A and R = 10 ohms?
+              answer: Using Ohm's law (V = I * R), the voltage is 20 V.
+              reference_answer: 20 V
+              evidence:
+              - source: data/knowledge_base/electrical_engineering/circuits.md
+                page: 1
+                text: Ohm's law states V = I * R. With I = 2 A and R = 10 ohms, V = 20 V.
+              domain: Electrical Engineering
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+        '413':
+          description: Request payload exceeds MAX_REQUEST_BODY_BYTES (default 2,097,152 bytes).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Request payload exceeds MAX_REQUEST_BODY_BYTES (default 2,097,152 bytes).
+        '429':
+          description: 'Rate limit exceeded (when RATE_LIMIT_ENABLED=true); Retry-After: 60.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: 'Rate limit exceeded (when RATE_LIMIT_ENABLED=true); Retry-After: 60.'
+      security:
+      - {}
+      - BearerAuth: []
+  /api/v1/verification/health:
+    get:
+      tags:
+      - System Health
+      summary: PS2 verification subsystem health
+      operationId: verification_health_api_v1_verification_health_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+              example:
+                status: available
+                mode: deterministic+optional_local_nli
+                retrieval_configured: true
+                official_ps2_aliases_supported: true
+      security: []
+      description: 'Reports PS2 verification status, mode (`deterministic+optional_local_nli`), retrieval availability,
+        and official PS2 alias support (`response_text` / `source_context`).
+
+
+        **Auth:** Public (no token required).'
+  /api/v1/verification/consistency:
+    post:
+      tags:
+      - PS2 AI Verification
+      summary: Compare independent answer samples
+      operationId: verify_consistency_api_v1_verification_consistency_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConsistencyRequest'
+            example:
+              samples:
+              - The velocity is 20 m/s using v = d / t.
+              - Applying v = d / t gives 240 / 12 = 20 m/s.
+              semantic: false
+              allow_deterministic_nli_fallback: true
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '413':
+          description: Request payload exceeds MAX_REQUEST_BODY_BYTES (default 2,097,152 bytes).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Request payload exceeds MAX_REQUEST_BODY_BYTES (default 2,097,152 bytes).
+      security: []
+      description: 'Compares 2–10 independent answer samples lexically and optionally via local NLI (`semantic:
+        true`). Independent sample agreement is reported separately from factual evidence support.
+
+
+        **Auth:** Public (no token required).'
+  /api/v1/verification/history:
+    get:
+      tags:
+      - Verification History
+      summary: List verification report history
+      operationId: verification_history_api_v1_verification_history_get
+      parameters:
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+          title: Page
+      - name: page_size
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+          title: Page Size
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - {}
+      - BearerAuth: []
+      description: 'Returns paginated persisted PS2 verification reports. Owner-scoped for non-admin users when
+        `AUTH_ENABLED=true`.
+
+
+        **Auth:** Optional Bearer JWT when `AUTH_ENABLED=false`; required (with owner-or-admin scoping) when `AUTH_ENABLED=true`.'
+  /api/v1/verification/reviews:
+    get:
+      tags:
+      - Verification Review
+      summary: List pending PS2 claim reviews
+      operationId: list_verification_reviews_api_v1_verification_reviews_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+      - {}
+      - BearerAuth: []
+      description: 'Lists pending claim review records (static path registered before `/{verification_id}`). Owner-scoped
+        for non-admin users when `AUTH_ENABLED=true`.
+
+
+        **Auth:** Optional Bearer JWT when `AUTH_ENABLED=false`; required (with owner-or-admin scoping) when `AUTH_ENABLED=true`.'
+  /api/v1/verification/{verification_id}:
+    get:
+      tags:
+      - Verification History
+      summary: Get verification report by ID
+      operationId: get_verification_api_v1_verification__verification_id__get
+      parameters:
+      - name: verification_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Verification Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+        '403':
+          description: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+        '404':
+          description: Requested resource was not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Requested resource was not found.
+      security:
+      - {}
+      - BearerAuth: []
+      description: 'Retrieves a stored PS2 verification report including claims, excerpts, and heuristic scores.
+        Enforces owner-or-admin access when `AUTH_ENABLED=true`.
+
+
+        **Auth:** Optional Bearer JWT when `AUTH_ENABLED=false`; required (with owner-or-admin scoping) when `AUTH_ENABLED=true`.'
+  /api/v1/verification/reviews/{claim_id}:
+    patch:
+      tags:
+      - Verification Review
+      summary: Submit human decision for claim
+      operationId: review_verification_claim_api_v1_verification_reviews__claim_id__patch
+      parameters:
+      - name: claim_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Claim Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerificationReviewRequest'
+            example:
+              decision: approved
+              notes: Verified against course kinematics reference notes.
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+        '403':
+          description: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+        '404':
+          description: Requested resource was not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Requested resource was not found.
+      security:
+      - BearerAuth: []
+      description: 'Persists reviewer decision (`approved | rejected | corrected`) and optional notes without overwriting
+        automated PS2 scores.
+
+
+        **Auth (when `AUTH_ENABLED=true`):** Bearer JWT required; allowed roles: `admin`, `reviewer`, `instructor`.'
+  /api/v1/verification/reviews/{claim_id}/history:
+    get:
+      tags:
+      - Verification Review
+      summary: Get claim review audit history
+      operationId: verification_review_history_api_v1_verification_reviews__claim_id__history_get
+      parameters:
+      - name: claim_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Claim Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+        '403':
+          description: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+        '404':
+          description: Requested resource was not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Requested resource was not found.
+      security:
+      - BearerAuth: []
+      description: 'Returns the append-only reviewer decision audit history for a specific claim.
+
+
+        **Auth (when `AUTH_ENABLED=true`):** Bearer JWT required; allowed roles: `admin`, `reviewer`, `instructor`.'
+  /api/v1/repairs:
+    post:
+      tags:
+      - PS8 Question Generation
+      summary: Save candidate repair attempt
+      operationId: save_repair_api_v1_repairs_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RepairRequest'
+            example:
+              candidate_id: cand-example-001
+              generation_job_id: job-example-001
+              original_question: Calculate the speed of a train covering 100 m in 5 s.
+              original_answer: 25 m/s
+              failed_validation: answer_key_mismatch
+              failure_explanation: Expected 100 / 5 = 20 m/s, received 25 m/s.
+              affected_dimension: answer_correctness
+              repair_strategy: deterministic_solver_recompute
+              repaired_question: Calculate the speed of a train covering 100 m in 5 s.
+              repaired_answer: 20 m/s
+              attempt_number: 1
+              validation_result:
+                is_valid: true
+                answer_valid: true
+        required: true
+      responses:
+        '201':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+        '403':
+          description: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+      security:
+      - BearerAuth: []
+      description: 'Persists a candidate repair record documenting the failed validation, strategy, repaired question/answer,
+        and validation outcome.
+
+
+        **Auth (when `AUTH_ENABLED=true`):** Bearer JWT required; allowed roles: `admin`, `reviewer`, `instructor`.'
+  /api/v1/repairs/{candidate_id}:
+    get:
+      tags:
+      - PS8 Question Generation
+      summary: List candidate repair history
+      operationId: get_repairs_api_v1_repairs__candidate_id__get
+      parameters:
+      - name: candidate_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Candidate Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+        '403':
+          description: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+      security:
+      - BearerAuth: []
+      description: 'Lists saved repair attempts associated with a `candidate_id`.
+
+
+        **Auth (when `AUTH_ENABLED=true`):** Bearer JWT required; allowed roles: `admin`, `reviewer`, `instructor`.'
+  /api/v1/health:
+    get:
+      tags:
+      - System Health
+      summary: Summary health check
+      description: 'Probes SQLite (`SELECT 1`) and configured LLM/embedding providers, reporting version `2.0.0`,
+        environment, `auth_enabled`, and `rate_limit_enabled`. Always returns HTTP `200` with `status: healthy|degraded`.
+
+
+        **Auth:** Public (no token required).'
+      operationId: health_check_api_v1_health_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+              example:
+                status: healthy
+                version: 2.0.0
+                phase: Unified PS8 + RAG + PS2 Platform
+                environment: development
+                auth_enabled: false
+                rate_limit_enabled: false
+                providers:
+                  llm_provider: ollama
+                  llm_model: qwen3:4b
+                  llm_status: available
+                  embedding_provider: ollama
+                  embedding_model: nomic-embed-text:latest
+                  embedding_status: available
+                database: ok
+      security: []
+  /api/v1/health/live:
+    get:
+      tags:
+      - System Health
+      summary: Liveness probe
+      description: 'Lightweight liveness probe confirming the FastAPI process is responsive without calling Ollama
+        or SQLite. Used by Docker Compose healthcheck.
+
+
+        **Auth:** Public (no token required).'
+      operationId: liveness_check_api_v1_health_live_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LivenessResponse'
+              example:
+                status: alive
+                version: 2.0.0
+      security: []
+  /api/v1/health/ready:
+    get:
+      tags:
+      - System Health
+      summary: Component readiness probe
+      description: 'Detailed readiness probe reporting `api`, `database`, `llm_provider`, `embedding_provider`,
+        `rag`, `verification`, and `coding_sandbox` status. Returns HTTP `503` when the database is unavailable.
+
+
+        **Auth:** Public (no token required).'
+      operationId: readiness_check_api_v1_health_ready_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessResponse'
+              example:
+                status: ready
+                version: 2.0.0
+                components:
+                  api: ready
+                  database: ok
+                  llm_provider: available
+                  embedding_provider: available
+                  rag: available
+                  verification: available
+                  coding_sandbox: unavailable
+        '503':
+          description: Database or required dependency unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Database or required dependency unavailable.
+      security: []
+  /api/v1/admin/backups:
+    get:
+      tags:
+      - Authentication and Administration
+      summary: List WAL-safe SQLite backups
+      description: 'Lists available WAL-safe SQLite backup manifests created by `scripts/backup_db.py`. Requires
+        `admin` role when `AUTH_ENABLED=true`.
+
+
+        **Auth (when `AUTH_ENABLED=true`):** Bearer JWT required; allowed roles: `admin`.'
+      operationId: list_admin_backups_api_v1_admin_backups_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '401':
+          description: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+        '403':
+          description: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+      security:
+      - BearerAuth: []
+  /api/v1/domains:
+    get:
+      tags:
+      - System Health
+      summary: List academic domains
+      description: 'Returns the five canonical academic domains supported across generation, retrieval, and assessments.
+
+
+        **Auth:** Public (no token required).'
+      operationId: list_domains_api_v1_domains_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DomainListResponse'
+              example:
+                domains:
+                - id: physics
+                  name: Physics
+                  description: Classical mechanics and kinematics
+                - id: mathematics
+                  name: Mathematics
+                  description: Ratios, algebra, and quantitative reasoning
+                - id: electrical_engineering
+                  name: Electrical Engineering
+                  description: Circuits and Ohm's law
+                - id: chemistry
+                  name: Chemistry
+                  description: Stoichiometry and percent yield
+                - id: computer_science
+                  name: Computer Science
+                  description: Algorithms and complexity
+      security: []
+  /api/v1/dashboard/stats:
+    get:
+      tags:
+      - System Health
+      summary: Dashboard aggregate statistics
+      operationId: get_dashboard_stats_api_v1_dashboard_stats_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+      security:
+      - {}
+      - BearerAuth: []
+      description: 'Returns live SQLite aggregates across runs, acceptance/duplicate rates, claim statuses, difficulty
+        bands, domain breakdowns, trends, active jobs, and assessments. Owner-scoped for non-admin users when `AUTH_ENABLED=true`.
+
+
+        **Auth:** Optional Bearer JWT when `AUTH_ENABLED=false`; required (with owner-or-admin scoping) when `AUTH_ENABLED=true`.'
+  /api/v1/generate:
+    post:
+      tags:
+      - PS8 Question Generation
+      summary: Generate question variations (sync)
+      description: 'Executes the PS8 generation pipeline synchronously and persists run/candidates/RAG provenance.
+        By default returns the 3-key PS8 contract `{ variations, duplicate_rate, selection }` plus headers `X-AMYPO-Run-Id`,
+        `X-AMYPO-Status`, `X-AMYPO-Accepted-Count`, `X-AMYPO-Rejected-Count`, and `X-AMYPO-Verification-Status`.
+        Pass `include_run_metadata=true` to include those fields in JSON.
+
+
+        **Auth (when `AUTH_ENABLED=true`):** Bearer JWT required; allowed roles: `admin`, `instructor`.'
+      operationId: generate_variations_api_v1_generate_post
+      parameters:
+      - name: question_type
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 'Optional question type: mcq | fill_blank | coding | descriptive | quantitative'
+          title: Question Type
+        description: 'Optional question type: mcq | fill_blank | coding | descriptive | quantitative'
+      - name: topic
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 255
+          - type: 'null'
+          title: Topic
+      - name: subtopic
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 255
+          - type: 'null'
+          title: Subtopic
+      - name: learning_objective
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 1000
+          - type: 'null'
+          title: Learning Objective
+      - name: auto_verify
+        in: query
+        required: false
+        schema:
+          type: boolean
+          description: Optionally run PS2 verification on accepted candidates.
+          default: false
+          title: Auto Verify
+        description: Optionally run PS2 verification on accepted candidates.
+      - name: semantic_consistency
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+          title: Semantic Consistency
+      - name: include_run_metadata
+        in: query
+        required: false
+        schema:
+          type: boolean
+          description: When true, includes persisted run_id/counts/verification_summary inside JSON body.
+          default: false
+          title: Include Run Metadata
+        description: When true, includes persisted run_id/counts/verification_summary inside JSON body.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GenerationRequest'
+            example:
+              seed_question: A car travels 240 m in 12 s at constant speed. Calculate its velocity.
+              domain: Physics
+              count: 2
+              target_difficulty: 0.5
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenerationResponse'
+              example:
+                variations:
+                - question: A train moves 360 m in 18 s at constant speed. Calculate its velocity.
+                  answer_key: 20 m/s
+                  difficulty: 0.5
+                duplicate_rate: 0.0
+                selection:
+                  selected_count: 1
+                  excluded_count: 0
+          headers:
+            X-AMYPO-Run-Id:
+              description: Persisted generation run UUID
+              schema:
+                type: string
+            X-AMYPO-Status:
+              description: Run status (completed, partial, etc.)
+              schema:
+                type: string
+            X-AMYPO-Accepted-Count:
+              description: Accepted variation count
+              schema:
+                type: integer
+            X-AMYPO-Rejected-Count:
+              description: Rejected candidate count
+              schema:
+                type: integer
+            X-AMYPO-Verification-Status:
+              description: Verification status
+              schema:
+                type: string
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+        '403':
+          description: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+        '413':
+          description: Request payload exceeds MAX_REQUEST_BODY_BYTES (default 2,097,152 bytes).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Request payload exceeds MAX_REQUEST_BODY_BYTES (default 2,097,152 bytes).
+        '429':
+          description: 'Rate limit exceeded (when RATE_LIMIT_ENABLED=true); Retry-After: 60.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: 'Rate limit exceeded (when RATE_LIMIT_ENABLED=true); Retry-After: 60.'
+        '500':
+          description: Internal server error (safe generic detail in production; includes request_id).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Internal server error (safe generic detail in production; includes request_id).
+      security:
+      - BearerAuth: []
+  /api/v1/runs:
+    get:
+      tags:
+      - Question Retrieval
+      summary: List generation runs
+      operationId: list_runs_api_v1_runs_get
+      parameters:
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+          title: Page
+      - name: page_size
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+          title: Page Size
+      - name: domain
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Domain
+      - name: status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Status
+      - name: question_type
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Question Type
+      - name: verification_status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Verification Status
+      - name: search
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Search
+      - name: sort_by
+        in: query
+        required: false
+        schema:
+          type: string
+          default: created_at
+          title: Sort By
+      - name: sort_order
+        in: query
+        required: false
+        schema:
+          type: string
+          default: desc
+          title: Sort Order
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - {}
+      - BearerAuth: []
+      description: 'Paginated persistent generation run history supporting filtering by `domain`, `status`, `question_type`,
+        `verification_status`, and `search`, plus sorting.
+
+
+        **Auth:** Optional Bearer JWT when `AUTH_ENABLED=false`; required (with owner-or-admin scoping) when `AUTH_ENABLED=true`.'
+  /api/v1/runs/{run_id}:
+    get:
+      tags:
+      - Question Retrieval
+      summary: Get generation run details
+      operationId: get_run_api_v1_runs__run_id__get
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Run Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+        '403':
+          description: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+        '404':
+          description: Requested resource was not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Requested resource was not found.
+      security:
+      - {}
+      - BearerAuth: []
+      description: 'Returns generation run metadata along with approved, pending, verified, and stored-rejected
+        candidate counts. Enforces owner-or-admin access when `AUTH_ENABLED=true`.
+
+
+        **Auth:** Optional Bearer JWT when `AUTH_ENABLED=false`; required (with owner-or-admin scoping) when `AUTH_ENABLED=true`.'
+  /api/v1/runs/{run_id}/candidates:
+    get:
+      tags:
+      - Question Retrieval
+      summary: List candidates for a run
+      operationId: list_run_candidates_api_v1_runs__run_id__candidates_get
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Run Id
+      - name: state
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            pattern: ^(all|accepted|rejected|pending)$
+          - type: 'null'
+          default: all
+          title: State
+      - name: approval_status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Approval Status
+      - name: verification_status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Verification Status
+      - name: search
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Search
+      - name: sort_by
+        in: query
+        required: false
+        schema:
+          type: string
+          default: created_at
+          title: Sort By
+      - name: sort_order
+        in: query
+        required: false
+        schema:
+          type: string
+          default: asc
+          title: Sort Order
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+          title: Page
+      - name: page_size
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 200
+          minimum: 1
+          default: 60
+          title: Page Size
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+        '403':
+          description: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+        '404':
+          description: Requested resource was not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Requested resource was not found.
+      security:
+      - {}
+      - BearerAuth: []
+      description: 'Paginated candidates for a run (`state=all|accepted|rejected|pending`) including stored `retrieved_evidence`
+        and verification/validation summaries.
+
+
+        **Auth:** Optional Bearer JWT when `AUTH_ENABLED=false`; required (with owner-or-admin scoping) when `AUTH_ENABLED=true`.'
+  /api/v1/runs/{run_id}/candidates/{candidate_id}:
+    patch:
+      tags:
+      - Question Bank
+      summary: Update candidate approval status
+      operationId: update_run_candidate_api_v1_runs__run_id__candidates__candidate_id__patch
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Run Id
+      - name: candidate_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Candidate Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CandidateApprovalRequest'
+            example:
+              approval_status: approved
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+        '403':
+          description: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+        '404':
+          description: Requested resource was not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Requested resource was not found.
+      security:
+      - BearerAuth: []
+      description: 'Updates a candidate''s `approval_status` (`pending | approved | rejected`). Rejected candidates
+        cannot be approved directly without regeneration (HTTP `422`).
+
+
+        **Auth (when `AUTH_ENABLED=true`):** Bearer JWT required; allowed roles: `admin`, `instructor`, `reviewer`.'
+  /api/v1/sandbox/health:
+    get:
+      tags:
+      - System Health
+      summary: Coding sandbox health
+      description: 'Reports `docker_available`, execution mode (`docker_isolated` or `static_ast_only`), `host_execution_allowed:
+        false`, and container resource limits.
+
+
+        **Auth:** Public (no token required).'
+      operationId: sandbox_health_api_v1_sandbox_health_get
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+              example:
+                docker_available: false
+                mode: static_ast_only
+                host_execution_allowed: false
+                memory_limit: 128m
+                cpu_limit: '0.5'
+                pids_limit: 32
+                network: none
+      security: []
+  /api/v1/coding/execute:
+    post:
+      tags:
+      - PS8 Question Generation
+      summary: Execute coding question in sandbox
+      description: 'Applies static AST policy checks first (`policy_rejected` on disallowed imports/builtins/dunders),
+        then executes in an isolated Docker container when available. Returns `status: sandbox_unavailable` without
+        host execution if Docker is absent. Note: duplicate decorator exists in `apps/api/routes.py` (L1052 & L1713).
+
+
+        **Auth (when `AUTH_ENABLED=true`):** Bearer JWT required; allowed roles: `admin`, `instructor`, `reviewer`.'
+      operationId: execute_coding_question_api_v1_coding_execute_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CodingExecuteRequest'
+            example:
+              code: "def add(a, b):\n    return a + b\n"
+              test_cases:
+              - input: add(2, 3)
+                expected_output: '5'
+                is_hidden: false
+              - input: add(-1, 4)
+                expected_output: '3'
+                is_hidden: true
+              function_signature: 'def add(a: int, b: int) -> int'
+              timeout_seconds: 5.0
+              run_id: run-example-001
+              candidate_id: cand-example-001
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+        '403':
+          description: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+        '413':
+          description: Request payload exceeds MAX_REQUEST_BODY_BYTES (default 2,097,152 bytes).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Request payload exceeds MAX_REQUEST_BODY_BYTES (default 2,097,152 bytes).
+      security:
+      - BearerAuth: []
+  /api/v1/coding/executions/{candidate_id}:
+    get:
+      tags:
+      - PS8 Question Generation
+      summary: List coding executions for candidate
+      operationId: list_coding_executions_api_v1_coding_executions__candidate_id__get
+      parameters:
+      - name: candidate_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Candidate Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+        '403':
+          description: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+      security:
+      - {}
+      - BearerAuth: []
+      description: 'Lists persisted coding sandbox execution records linked to a `candidate_id` or `variation_id`.
+        Owner-scoped when `AUTH_ENABLED=true`. Note: duplicate decorator exists in `apps/api/routes.py` (L1106 &
+        L1767).
+
+
+        **Auth:** Optional Bearer JWT when `AUTH_ENABLED=false`; required (with owner-or-admin scoping) when `AUTH_ENABLED=true`.'
+  /api/v1/runs/{run_id}/candidates/bulk-approve:
+    post:
+      tags:
+      - Question Bank
+      summary: Bulk approve accepted candidates
+      operationId: bulk_approve_run_candidates_api_v1_runs__run_id__candidates_bulk_approve_post
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Run Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BulkApproveRequest'
+            example:
+              only_verified: false
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+        '403':
+          description: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+        '404':
+          description: Requested resource was not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Requested resource was not found.
+      security:
+      - BearerAuth: []
+      description: 'Approves accepted candidates in a generation run, optionally filtered by `candidate_ids` or
+        `only_verified: true`.
+
+
+        **Auth (when `AUTH_ENABLED=true`):** Bearer JWT required; allowed roles: `admin`, `instructor`, `reviewer`.'
+  /api/v1/runs/{run_id}/candidates/{candidate_id}/regenerate:
+    post:
+      tags:
+      - PS8 Question Generation
+      summary: Regenerate single candidate
+      operationId: regenerate_single_candidate_api_v1_runs__run_id__candidates__candidate_id__regenerate_post
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Run Id
+      - name: candidate_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Candidate Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+        '403':
+          description: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+        '404':
+          description: Requested resource was not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Requested resource was not found.
+        '500':
+          description: Internal server error (safe generic detail in production; includes request_id).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Internal server error (safe generic detail in production; includes request_id).
+      security:
+      - BearerAuth: []
+      description: 'Generates one replacement candidate under the same `run_id` and updates integration/provenance
+        links. Enforces owner-or-admin access when `AUTH_ENABLED=true`.
+
+
+        **Auth (when `AUTH_ENABLED=true`):** Bearer JWT required; allowed roles: `admin`, `instructor`.'
+  /api/v1/runs/{run_id}/verify:
+    post:
+      tags:
+      - PS2 AI Verification
+      summary: Verify candidates for a run
+      operationId: verify_run_candidates_api_v1_runs__run_id__verify_post
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Run Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RunVerifyRequest'
+            example:
+              only_accepted: true
+              semantic_consistency: false
+              allow_deterministic_nli_fallback: true
+              force_rerun: false
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+        '403':
+          description: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+        '404':
+          description: Requested resource was not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Requested resource was not found.
+      security:
+      - BearerAuth: []
+      description: 'Runs `CandidateVerificationService` strictly against each candidate''s stored `GenerationEvidenceDB`
+        passages.
+
+
+        **Auth (when `AUTH_ENABLED=true`):** Bearer JWT required; allowed roles: `admin`, `instructor`, `reviewer`.'
+  /api/v1/runs/{run_id}/candidates/{candidate_id}/verification-history:
+    get:
+      tags:
+      - Verification History
+      summary: Get candidate verification history
+      operationId: candidate_verification_history_api_v1_runs__run_id__candidates__candidate_id__verification_history_get
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Run Id
+      - name: candidate_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Candidate Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+        '403':
+          description: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+        '404':
+          description: Requested resource was not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Requested resource was not found.
+      security:
+      - {}
+      - BearerAuth: []
+      description: 'Returns the append-only verification attempt history for a specific candidate inside a run.
+
+
+        **Auth:** Optional Bearer JWT when `AUTH_ENABLED=false`; required (with owner-or-admin scoping) when `AUTH_ENABLED=true`.'
+  /api/v1/generation-jobs:
+    post:
+      tags:
+      - PS8 Question Generation
+      summary: Create background generation job
+      operationId: create_generation_job_api_v1_generation_jobs_post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GenerationJobRequest'
+            example:
+              seed_question: A cyclist covers 180 m in 9 s at uniform speed. Find the velocity.
+              domain: Physics
+              count: 4
+              target_difficulty: 0.5
+              question_type: quantitative
+              topic: Kinematics
+              subtopic: Average Velocity
+              learning_objective: Compute constant velocity from distance and time.
+              auto_verify: true
+              semantic_consistency: false
+      responses:
+        '202':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+        '403':
+          description: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+        '413':
+          description: Request payload exceeds MAX_REQUEST_BODY_BYTES (default 2,097,152 bytes).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Request payload exceeds MAX_REQUEST_BODY_BYTES (default 2,097,152 bytes).
+        '429':
+          description: 'Rate limit exceeded (when RATE_LIMIT_ENABLED=true); Retry-After: 60.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: 'Rate limit exceeded (when RATE_LIMIT_ENABLED=true); Retry-After: 60.'
+      security:
+      - BearerAuth: []
+      description: 'Queues a bounded background PS8 generation job (`ThreadPoolExecutor(max_workers=2)`) and immediately
+        returns HTTP `202` with job record (`QUEUED`).
+
+
+        **Auth (when `AUTH_ENABLED=true`):** Bearer JWT required; allowed roles: `admin`, `instructor`.'
+    get:
+      tags:
+      - PS8 Question Generation
+      summary: List generation jobs
+      operationId: list_generation_jobs_api_v1_generation_jobs_get
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+          title: Limit
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - {}
+      - BearerAuth: []
+      description: 'Lists recent background generation jobs. Owner-scoped for non-admin users when `AUTH_ENABLED=true`.
+
+
+        **Auth:** Optional Bearer JWT when `AUTH_ENABLED=false`; required (with owner-or-admin scoping) when `AUTH_ENABLED=true`.'
+  /api/v1/generation-jobs/{job_id}:
+    get:
+      tags:
+      - PS8 Question Generation
+      summary: Get generation job status
+      operationId: get_generation_job_api_v1_generation_jobs__job_id__get
+      parameters:
+      - name: job_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Job Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+        '403':
+          description: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+        '404':
+          description: Requested resource was not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Requested resource was not found.
+      security:
+      - {}
+      - BearerAuth: []
+      description: 'Returns live progress (`QUEUED`, `RUNNING`, `VALIDATING`, `VERIFYING`, `COMPLETED`, `PARTIAL`,
+        `FAILED`, `CANCELLED`), `progress_pct`, `stage_message`, and counters. Enforces owner-or-admin access when
+        `AUTH_ENABLED=true`.
+
+
+        **Auth:** Optional Bearer JWT when `AUTH_ENABLED=false`; required (with owner-or-admin scoping) when `AUTH_ENABLED=true`.'
+  /api/v1/generation-jobs/{job_id}/cancel:
+    post:
+      tags:
+      - PS8 Question Generation
+      summary: Cancel background generation job
+      operationId: cancel_generation_job_api_v1_generation_jobs__job_id__cancel_post
+      parameters:
+      - name: job_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Job Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+        '403':
+          description: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+        '404':
+          description: Requested resource was not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Requested resource was not found.
+      security:
+      - BearerAuth: []
+      description: 'Requests graceful cancellation before the next generation attempt or candidate step. Enforces
+        owner-or-admin access when `AUTH_ENABLED=true`.
+
+
+        **Auth (when `AUTH_ENABLED=true`):** Bearer JWT required; allowed roles: `admin`, `instructor`.'
+  /api/v1/questions:
+    get:
+      tags:
+      - Question Retrieval
+      summary: Search persistent Question Library
+      operationId: list_questions_library_api_v1_questions_get
+      parameters:
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+          title: Page
+      - name: page_size
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 24
+          title: Page Size
+      - name: search
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Search
+      - name: domain
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Domain
+      - name: topic
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Topic
+      - name: question_type
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Question Type
+      - name: difficulty_band
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            pattern: ^(easy|medium|hard)$
+          - type: 'null'
+          title: Difficulty Band
+      - name: verification_status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Verification Status
+      - name: approval_status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Approval Status
+      - name: include_rejected
+        in: query
+        required: false
+        schema:
+          type: boolean
+          default: false
+          title: Include Rejected
+      - name: run_id
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Run Id
+      - name: sort_by
+        in: query
+        required: false
+        schema:
+          type: string
+          default: created_at
+          title: Sort By
+      - name: sort_order
+        in: query
+        required: false
+        schema:
+          type: string
+          default: desc
+          title: Sort Order
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - {}
+      - BearerAuth: []
+      description: 'Global searchable Question Library with filters for `domain`, `topic`, `question_type`, `difficulty_band`,
+        `verification_status`, `approval_status`, `include_rejected`, `run_id`, and `search`.
+
+
+        **Auth:** Optional Bearer JWT when `AUTH_ENABLED=false`; required (with owner-or-admin scoping) when `AUTH_ENABLED=true`.'
+  /api/v1/reviews:
+    get:
+      tags:
+      - Review Queue
+      summary: List PS8 review queue items
+      description: 'Returns low-confidence or flagged variations stored in `review_items`, optionally filtered by
+        `status` (`pending | approved | rejected`).
+
+
+        **Auth (when `AUTH_ENABLED=true`):** Bearer JWT required; allowed roles: `admin`, `reviewer`, `instructor`.'
+      operationId: list_reviews_api_v1_reviews_get
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Status
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+              example:
+                reviews:
+                - id: rev-example-001
+                  question: Sample flagged physics variation
+                  answer_key: 20 m/s
+                  domain: Physics
+                  difficulty: 0.65
+                  question_type: quantitative
+                  scores:
+                    difficulty: 0.65
+                    objective: 1.0
+                    bloom: null
+                    duplicate: 0.2
+                  reason: 'Difficulty shift flag: outside tolerance'
+                  confidence_score: 0.75
+                  status: pending
+                  created_at: '2026-12-20T10:00:00'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+        '403':
+          description: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+      security:
+      - BearerAuth: []
+  /api/v1/reviews/{review_id}:
+    patch:
+      tags:
+      - Review Queue
+      summary: Update review queue item status
+      description: 'Sets a review item''s `status` query parameter to `pending`, `approved`, or `rejected`.
+
+
+        **Auth (when `AUTH_ENABLED=true`):** Bearer JWT required; allowed roles: `admin`, `reviewer`, `instructor`.'
+      operationId: update_review_api_v1_reviews__review_id__patch
+      parameters:
+      - name: review_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Review Id
+      - name: status
+        in: query
+        required: true
+        schema:
+          type: string
+          title: Status
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewDecisionResponse'
+              example:
+                id: rev-example-001
+                status: approved
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+        '403':
+          description: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+        '404':
+          description: Requested resource was not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Requested resource was not found.
+      security:
+      - BearerAuth: []
+  /api/v1/runs/{run_id}/export/{export_format}:
+    get:
+      tags:
+      - Export
+      summary: Export generation run (JSON / CSV / LMS)
+      description: 'Exports accepted (or `?approved_only=true`) candidates for a run as `json`, `csv`, or `lms`
+        (`amypo-lms-v1` JSON package with Canvas/Moodle-friendly fields and provenance).
+
+
+        **Auth:** Optional Bearer JWT when `AUTH_ENABLED=false`; required (with owner-or-admin scoping) when `AUTH_ENABLED=true`.'
+      operationId: export_run_api_v1_runs__run_id__export__export_format__get
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Run Id
+      - name: export_format
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Export Format
+      - name: approved_only
+        in: query
+        required: false
+        schema:
+          type: boolean
+          description: Export only approved accepted candidates.
+          default: false
+          title: Approved Only
+        description: Export only approved accepted candidates.
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+              example:
+                format: amypo-lms-v1
+                run_id: run-example-001
+                approved_only: false
+                item_count: 1
+                items:
+                - item_id: run-exam-001
+                  type: quantitative
+                  prompt: A train moves 360 m in 18 s at constant speed. Calculate its velocity.
+                  correct_answer: 20 m/s
+                  points: 2
+                  difficulty_band: medium
+                  category: Physics / Kinematics
+                  learning_objective: Compute constant velocity from distance and time.
+                  verification_status: completed
+                  approval_status: approved
+                  source_references: data/knowledge_base/physics/kinematics.md
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+        '403':
+          description: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+        '404':
+          description: Requested resource was not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Requested resource was not found.
+      security:
+      - {}
+      - BearerAuth: []
+  /api/v1/assessment:
+    post:
+      tags:
+      - Question Bank
+      summary: Create or generate assessment
+      description: 'Generates and persists a new assessment blueprint/question set, or assembles one from existing
+        `source_variation_ids` with duplicate warnings.
+
+
+        **Auth (when `AUTH_ENABLED=true`):** Bearer JWT required; allowed roles: `admin`, `instructor`.'
+      operationId: generate_assessment_api_v1_assessment_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssessmentRequest'
+            example:
+              title: Kinematics Practice Quiz
+              domain: Physics
+              topic: Kinematics
+              total_questions: 4
+              difficulty_distribution:
+                easy: 0.25
+                medium: 0.5
+                hard: 0.25
+              question_types:
+              - quantitative
+              - mcq
+              learning_objective: Apply v = d / t to uniform motion problems.
+              bloom_level: Apply
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+        '403':
+          description: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+        '413':
+          description: Request payload exceeds MAX_REQUEST_BODY_BYTES (default 2,097,152 bytes).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Request payload exceeds MAX_REQUEST_BODY_BYTES (default 2,097,152 bytes).
+        '500':
+          description: Internal server error (safe generic detail in production; includes request_id).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Internal server error (safe generic detail in production; includes request_id).
+      security:
+      - BearerAuth: []
+  /api/v1/assessments:
+    get:
+      tags:
+      - Question Bank
+      summary: List saved assessments
+      operationId: list_assessments_api_v1_assessments_get
+      parameters:
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+          title: Page
+      - name: page_size
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+          title: Page Size
+      - name: domain
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Domain
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - {}
+      - BearerAuth: []
+      description: 'Returns paginated saved assessments with optional `domain` filtering. Owner-scoped for non-admin
+        users when `AUTH_ENABLED=true`.
+
+
+        **Auth:** Optional Bearer JWT when `AUTH_ENABLED=false`; required (with owner-or-admin scoping) when `AUTH_ENABLED=true`.'
+  /api/v1/assessments/{assessment_id}:
+    get:
+      tags:
+      - Question Bank
+      summary: Get assessment by ID
+      operationId: get_assessment_api_v1_assessments__assessment_id__get
+      parameters:
+      - name: assessment_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Assessment Id
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+        '403':
+          description: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+        '404':
+          description: Requested resource was not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Requested resource was not found.
+      security:
+      - {}
+      - BearerAuth: []
+      description: 'Returns a saved assessment including linked `source_run_id`, `source_candidate_id`, and `source_variation_id`.
+        Enforces owner-or-admin access when `AUTH_ENABLED=true`.
+
+
+        **Auth:** Optional Bearer JWT when `AUTH_ENABLED=false`; required (with owner-or-admin scoping) when `AUTH_ENABLED=true`.'
+    patch:
+      tags:
+      - Question Bank
+      summary: Update assessment metadata
+      operationId: update_assessment_api_v1_assessments__assessment_id__patch
+      parameters:
+      - name: assessment_id
+        in: path
+        required: true
+        schema:
+          type: string
+          title: Assessment Id
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssessmentUpdateRequest'
+            example:
+              title: Kinematics Practice Quiz (Reviewed)
+              approval_status: approved
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema: {}
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+        '401':
+          description: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Authentication required or invalid/expired Bearer token (when AUTH_ENABLED=true).
+        '403':
+          description: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Insufficient RBAC role or resource ownership violation (when AUTH_ENABLED=true).
+        '404':
+          description: Requested resource was not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorDetail'
+              example:
+                detail: Requested resource was not found.
+      security:
+      - BearerAuth: []
+      description: 'Updates an assessment''s `title`, `approval_status`, or `question_order`. Enforces owner-or-admin
+        access when `AUTH_ENABLED=true`.
+
+
+        **Auth (when `AUTH_ENABLED=true`):** Bearer JWT required; allowed roles: `admin`, `instructor`, `reviewer`.'
+components:
+  schemas:
+    AssessmentRequest:
+      properties:
+        title:
+          anyOf:
+          - type: string
+            maxLength: 255
+          - type: 'null'
+          title: Title
+        domain:
+          type: string
+          title: Domain
+          description: Academic domain
+        topic:
+          type: string
+          title: Topic
+          description: Specific subtopic
+          default: Core Principles
+        total_questions:
+          type: integer
+          maximum: 100.0
+          minimum: 1.0
+          title: Total Questions
+          default: 20
+        difficulty_distribution:
+          additionalProperties: true
+          type: object
+          title: Difficulty Distribution
+          description: Fraction per level, e.g. {"easy":0.3,"medium":0.5,"hard":0.2}
+          default:
+            easy: 0.34
+            medium: 0.33
+            hard: 0.33
+        question_types:
+          items:
+            type: string
+          type: array
+          title: Question Types
+          description: Question types to include
+          default:
+          - mcq
+          - fill_blank
+          - coding
+          - descriptive
+        learning_objective:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Learning Objective
+        bloom_level:
+          type: string
+          title: Bloom Level
+          default: Apply
+        source_variation_ids:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Source Variation Ids
+          description: Optional persisted question variation IDs to assemble into the assessment.
+      type: object
+      required:
+      - domain
+      title: AssessmentRequest
+    AssessmentUpdateRequest:
+      properties:
+        title:
+          anyOf:
+          - type: string
+            maxLength: 255
+          - type: 'null'
+          title: Title
+        approval_status:
+          anyOf:
+          - type: string
+            pattern: ^(draft|pending|approved|rejected)$
+          - type: 'null'
+          title: Approval Status
+        question_order:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Question Order
+      type: object
+      title: AssessmentUpdateRequest
+    AuthLoginRequest:
+      properties:
+        username_or_email:
+          type: string
+          minLength: 1
+          title: Username Or Email
+        password:
+          type: string
+          minLength: 1
+          title: Password
+      type: object
+      required:
+      - username_or_email
+      - password
+      title: AuthLoginRequest
+    AuthRegisterRequest:
+      properties:
+        email:
+          type: string
+          maxLength: 255
+          minLength: 3
+          title: Email
+        username:
+          type: string
+          maxLength: 100
+          minLength: 2
+          title: Username
+        password:
+          type: string
+          maxLength: 128
+          minLength: 8
+          title: Password
+        role:
+          type: string
+          title: Role
+          default: instructor
+      type: object
+      required:
+      - email
+      - username
+      - password
+      title: AuthRegisterRequest
+    BulkApproveRequest:
+      properties:
+        candidate_ids:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Candidate Ids
+        only_verified:
+          type: boolean
+          title: Only Verified
+          default: false
+      type: object
+      title: BulkApproveRequest
+    CandidateApprovalRequest:
+      properties:
+        approval_status:
+          type: string
+          pattern: ^(pending|approved|rejected)$
+          title: Approval Status
+      type: object
+      required:
+      - approval_status
+      title: CandidateApprovalRequest
+    CodingExecuteRequest:
+      properties:
+        code:
+          type: string
+          maxLength: 32768
+          minLength: 1
+          title: Code
+        test_cases:
+          items:
+            $ref: '#/components/schemas/CodingTestCaseInput'
+          type: array
+          maxItems: 50
+          title: Test Cases
+        function_signature:
+          anyOf:
+          - type: string
+            maxLength: 255
+          - type: 'null'
+          title: Function Signature
+        timeout_seconds:
+          type: number
+          maximum: 15.0
+          minimum: 0.5
+          title: Timeout Seconds
+          default: 5.0
+        run_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Run Id
+        candidate_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Candidate Id
+        variation_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Variation Id
+      type: object
+      required:
+      - code
+      title: CodingExecuteRequest
+    CodingTestCaseInput:
+      properties:
+        input:
+          type: string
+          title: Input
+          default: ''
+        expected_output:
+          type: string
+          title: Expected Output
+          default: ''
+        is_hidden:
+          type: boolean
+          title: Is Hidden
+          default: false
+      type: object
+      title: CodingTestCaseInput
+    ConsistencyRequest:
+      properties:
+        samples:
+          items:
+            type: string
+          type: array
+          maxItems: 10
+          minItems: 2
+          title: Samples
+        semantic:
+          type: boolean
+          title: Semantic
+          default: false
+        allow_deterministic_nli_fallback:
+          type: boolean
+          title: Allow Deterministic Nli Fallback
+          default: true
+      type: object
+      required:
+      - samples
+      title: ConsistencyRequest
+    DomainInfo:
+      properties:
+        id:
+          type: string
+          title: Id
+        name:
+          type: string
+          title: Name
+        description:
+          type: string
+          title: Description
+      type: object
+      required:
+      - id
+      - name
+      - description
+      title: DomainInfo
+      description: Subject domain metadata.
+    DomainListResponse:
+      properties:
+        domains:
+          items:
+            $ref: '#/components/schemas/DomainInfo'
+          type: array
+          title: Domains
+      type: object
+      required:
+      - domains
+      title: DomainListResponse
+      description: Response for GET /api/v1/domains.
+    EvaluationRequest:
+      properties:
+        question:
+          type: string
+          minLength: 1
+          title: Question
+        answer:
+          type: string
+          minLength: 1
+          title: Answer
+        reference_answer:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Reference Answer
+        evidence:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+          title: Evidence
+        reference_evidence:
+          anyOf:
+          - items:
+              additionalProperties: true
+              type: object
+            type: array
+          - type: 'null'
+          title: Reference Evidence
+        domain:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Domain
+      type: object
+      required:
+      - question
+      - answer
+      title: EvaluationRequest
+    GenerationJobRequest:
+      properties:
+        seed_question:
+          type: string
+          minLength: 1
+          title: Seed Question
+        domain:
+          type: string
+          minLength: 1
+          title: Domain
+        count:
+          type: integer
+          maximum: 60.0
+          minimum: 1.0
+          title: Count
+          default: 10
+        target_difficulty:
+          anyOf:
+          - type: number
+            maximum: 1.0
+            minimum: 0.0
+          - type: 'null'
+          title: Target Difficulty
+        question_type:
+          type: string
+          title: Question Type
+          default: quantitative
+        topic:
+          anyOf:
+          - type: string
+            maxLength: 255
+          - type: 'null'
+          title: Topic
+        subtopic:
+          anyOf:
+          - type: string
+            maxLength: 255
+          - type: 'null'
+          title: Subtopic
+        learning_objective:
+          anyOf:
+          - type: string
+            maxLength: 1000
+          - type: 'null'
+          title: Learning Objective
+        auto_verify:
+          type: boolean
+          title: Auto Verify
+          default: false
+        semantic_consistency:
+          type: boolean
+          title: Semantic Consistency
+          default: false
+      type: object
+      required:
+      - seed_question
+      - domain
+      title: GenerationJobRequest
+    GenerationRequest:
+      properties:
+        seed_question:
+          type: string
+          title: Seed Question
+          description: The seed question to iterate upon
+        domain:
+          type: string
+          title: Domain
+          description: Selectable domain/subject area
+        count:
+          type: integer
+          maximum: 60.0
+          minimum: 1.0
+          title: Count
+          description: Number of question variations to generate, maximum 60
+          default: 60
+        target_difficulty:
+          anyOf:
+          - type: number
+            maximum: 1.0
+            minimum: 0.0
+          - type: 'null'
+          title: Target Difficulty
+          description: Optional requested difficulty level
+      type: object
+      required:
+      - seed_question
+      - domain
+      title: GenerationRequest
+      description: Official PS8 API Generation Request format.
+    HTTPValidationError:
+      properties:
+        detail:
+          items:
+            $ref: '#/components/schemas/ValidationError'
+          type: array
+          title: Detail
+      type: object
+      title: HTTPValidationError
+    RepairRequest:
+      properties:
+        candidate_id:
+          type: string
+          minLength: 1
+          title: Candidate Id
+        generation_job_id:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Generation Job Id
+        original_question:
+          type: string
+          minLength: 1
+          title: Original Question
+        original_answer:
+          type: string
+          minLength: 1
+          title: Original Answer
+        failed_validation:
+          type: string
+          minLength: 1
+          title: Failed Validation
+        failure_explanation:
+          type: string
+          minLength: 1
+          title: Failure Explanation
+        affected_dimension:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Affected Dimension
+        repair_strategy:
+          type: string
+          minLength: 1
+          title: Repair Strategy
+        repaired_question:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Repaired Question
+        repaired_answer:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Repaired Answer
+        attempt_number:
+          type: integer
+          minimum: 1.0
+          title: Attempt Number
+        validation_result:
+          anyOf:
+          - additionalProperties: true
+            type: object
+          - type: 'null'
+          title: Validation Result
+      type: object
+      required:
+      - candidate_id
+      - original_question
+      - original_answer
+      - failed_validation
+      - failure_explanation
+      - repair_strategy
+      - attempt_number
+      title: RepairRequest
+    RunVerifyRequest:
+      properties:
+        candidate_ids:
+          anyOf:
+          - items:
+              type: string
+            type: array
+          - type: 'null'
+          title: Candidate Ids
+        only_accepted:
+          type: boolean
+          title: Only Accepted
+          default: true
+        semantic_consistency:
+          type: boolean
+          title: Semantic Consistency
+          default: false
+        allow_deterministic_nli_fallback:
+          type: boolean
+          title: Allow Deterministic Nli Fallback
+          default: true
+        force_rerun:
+          type: boolean
+          title: Force Rerun
+          default: false
+      type: object
+      title: RunVerifyRequest
+    ValidationError:
+      properties:
+        loc:
+          items:
+            anyOf:
+            - type: string
+            - type: integer
+          type: array
+          title: Location
+        msg:
+          type: string
+          title: Message
+        type:
+          type: string
+          title: Error Type
+        input:
+          title: Input
+        ctx:
+          type: object
+          title: Context
+      type: object
+      required:
+      - loc
+      - msg
+      - type
+      title: ValidationError
+    VerificationRequest:
+      properties:
+        question:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Question
+        answer:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Answer
+        domain:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Domain
+        evidence:
+          anyOf:
+          - items:
+              additionalProperties: true
+              type: object
+            type: array
+          - type: 'null'
+          title: Evidence
+        response_text:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Response Text
+        source_context:
+          anyOf:
+          - items: {}
+            type: array
+          - type: 'null'
+          title: Source Context
+        samples:
+          anyOf:
+          - items:
+              type: string
+            type: array
+            maxItems: 10
+            minItems: 2
+          - type: 'null'
+          title: Samples
+        semantic_consistency:
+          type: boolean
+          title: Semantic Consistency
+          default: false
+        allow_deterministic_nli_fallback:
+          type: boolean
+          title: Allow Deterministic Nli Fallback
+          default: true
+        top_k:
+          type: integer
+          maximum: 20.0
+          minimum: 1.0
+          title: Top K
+          default: 5
+      type: object
+      title: VerificationRequest
+    VerificationReviewRequest:
+      properties:
+        decision:
+          type: string
+          pattern: ^(approved|rejected|corrected)$
+          title: Decision
+        notes:
+          anyOf:
+          - type: string
+            maxLength: 2000
+          - type: 'null'
+          title: Notes
+      type: object
+      required:
+      - decision
+      title: VerificationReviewRequest
+    ErrorDetail:
+      type: object
+      required:
+      - detail
+      properties:
+        detail:
+          type: string
+        request_id:
+          type: string
+    HealthResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          enum:
+          - healthy
+          - degraded
+        version:
+          type: string
+        phase:
+          type: string
+        environment:
+          type: string
+        auth_enabled:
+          type: boolean
+        rate_limit_enabled:
+          type: boolean
+        providers:
+          type: object
+          properties:
+            llm_provider:
+              type: string
+            llm_model:
+              type: string
+            llm_status:
+              type: string
+            embedding_provider:
+              type: string
+            embedding_model:
+              type: string
+            embedding_status:
+              type: string
+        database:
+          type: string
+    LivenessResponse:
+      type: object
+      properties:
+        status:
+          type: string
+          example: alive
+        version:
+          type: string
+          example: 2.0.0
+    ReadinessResponse:
+      type: object
+      properties:
+        status:
+          type: string
+        version:
+          type: string
+        components:
+          type: object
+          additionalProperties:
+            type: string
+    GenerationResponse:
+      type: object
+      required:
+      - variations
+      - duplicate_rate
+      - selection
+      properties:
+        variations:
+          type: array
+          items:
+            type: object
+            properties:
+              question:
+                type: string
+              answer_key:
+                type: string
+              difficulty:
+                type: number
+        duplicate_rate:
+          type: number
+        selection:
+          type: object
+          additionalProperties: true
+    AuthTokenResponse:
+      type: object
+      properties:
+        access_token:
+          type: string
+        token_type:
+          type: string
+          example: bearer
+        user:
+          type: object
+          properties:
+            id:
+              type: string
+            email:
+              type: string
+            username:
+              type: string
+            role:
+              type: string
+              enum:
+              - admin
+              - instructor
+              - reviewer
+    ReviewItem:
+      type: object
+      properties:
+        id:
+          type: string
+        question:
+          type: string
+        answer_key:
+          type: string
+        domain:
+          type:
+          - string
+          - 'null'
+        difficulty:
+          type:
+          - number
+          - 'null'
+        question_type:
+          type:
+          - string
+          - 'null'
+        scores:
+          type: object
+          additionalProperties: true
+        reason:
+          type: string
+        confidence_score:
+          type: number
+        status:
+          type: string
+          enum:
+          - pending
+          - approved
+          - rejected
+        created_at:
+          type:
+          - string
+          - 'null'
+    ReviewDecisionResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        status:
+          type: string
+          enum:
+          - pending
+          - approved
+          - rejected
+    LmsExportResponse:
+      type: object
+      properties:
+        format:
+          type: string
+          example: amypo-lms-v1
+        run_id:
+          type: string
+        approved_only:
+          type: boolean
+        item_count:
+          type: integer
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: HS256 JWT obtained from `POST /api/v1/auth/login`. Enforced when `AUTH_ENABLED=true`.
+servers:
+- url: http://localhost:8000
+  description: Direct FastAPI backend (Docker or local Uvicorn)
+- url: http://localhost:8080
+  description: Frontend Nginx reverse proxy (/api/ -> api:8000)
+- url: http://127.0.0.1:8000
+  description: Local development loopback
+tags:
+- name: System Health
+  description: Service liveness, component readiness, subsystem health probes, academic domains, and live dashboard
+    aggregates.
+- name: PS8 Question Generation
+  description: Synchronous and background PS8 question variation generation, single-candidate regeneration, repair
+    records, and AST/Docker coding execution.
+- name: Question Bank
+  description: Candidate approval/rejection workflows, bulk approval, and persistent assessment creation, listing,
+    retrieval, and updates.
+- name: Question Retrieval
+  description: Paginated persistent generation runs, candidate listings with stored RAG provenance, and the global
+    searchable Question Library.
+- name: Review Queue
+  description: PS8 low-confidence or flagged candidate review queue listing and status decisions (pending, approved,
+    rejected).
+- name: Export
+  description: Export accepted (or approved-only) variations for a generation run as JSON, CSV, or amypo-lms-v1
+    JSON.
+- name: PS2 AI Verification
+  description: Claim-level hallucination detection, deterministic evaluation metrics, independent sample consistency,
+    and provenance-grounded run verification. All reliability/hallucination scores are uncalibrated heuristic indicators.
+- name: Verification History
+  description: Paginated PS2 verification reports, individual report retrieval, and append-only per-candidate verification
+    histories.
+- name: Verification Review
+  description: Human review queue for flagged PS2 claims, reviewer decisions, and append-only claim review audit
+    history.
+- name: Authentication and Administration
+  description: Environment-gated JWT/bcrypt authentication (AUTH_ENABLED=true|false), RBAC profile lookup, and admin-only
+    WAL-safe backup listing.
