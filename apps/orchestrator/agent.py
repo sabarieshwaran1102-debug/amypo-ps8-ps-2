@@ -28,7 +28,7 @@ import logging
 import os
 import time
 
-from typing import List, Tuple, Optional
+from typing import Callable, List, Tuple, Optional
 from uuid import uuid4
 
 from packages.schemas.models import (
@@ -118,6 +118,11 @@ class MasterAgent(OrchestratorInterface):
         self.last_rag_context: Optional[RAGKnowledgeContext] = None
         self.last_generation_run_id: Optional[str] = None
         self.last_integration_records: List[GenerationIntegrationRecord] = []
+        self.last_analysis: Optional[SeedQuestionAnalysis] = None
+        self.last_accepted_variations: List[QuestionVariation] = []
+        self.last_rejected_variations: List[QuestionVariation] = []
+        self.last_selected_candidate_map: List[dict] = []
+        self.last_blueprints_by_id: dict[str, VariationBlueprint] = {}
 
         if self.max_regeneration_attempts <= 0:
             raise ValueError(
@@ -137,6 +142,9 @@ class MasterAgent(OrchestratorInterface):
         self,
         request: GenerationRequest,
         question_type: str = "quantitative",
+        *,
+        cancel_check: Optional[Callable[[], bool]] = None,
+        progress_callback: Optional[Callable[[dict], None]] = None,
     ) -> Tuple[
         GenerationResponse,
         GenerationMetrics,
@@ -147,6 +155,11 @@ class MasterAgent(OrchestratorInterface):
         generation_run_id = str(uuid4())
         self.last_generation_run_id = generation_run_id
         self.last_integration_records = []
+        self.last_analysis = None
+        self.last_accepted_variations = []
+        self.last_rejected_variations = []
+        self.last_selected_candidate_map = []
+        self.last_blueprints_by_id = {}
 
         provider_name = settings.llm_provider.lower()
 
@@ -209,6 +222,7 @@ class MasterAgent(OrchestratorInterface):
         analysis: SeedQuestionAnalysis = (
             self.seed_analyzer.analyze_seed(seed)
         )
+        self.last_analysis = analysis
 
         logger.info(
             "Seed analysis completed: domain=%s, topic=%s, bloom=%s",
@@ -266,8 +280,10 @@ class MasterAgent(OrchestratorInterface):
         # --------------------------------------------------------------
 
         accepted_variations: List[QuestionVariation] = []
+        rejected_variations: List[QuestionVariation] = []
         review_items: List[ReviewItem] = []
         blueprints_by_id: dict[str, VariationBlueprint] = {}
+        cancelled = False
 
         total_generated = 0
         total_duplicates = 0
@@ -292,6 +308,10 @@ class MasterAgent(OrchestratorInterface):
             len(accepted_variations) < target_count
             and current_attempt < self.max_regeneration_attempts
         ):
+            if cancel_check and cancel_check():
+                cancelled = True
+                logger.info("Generation cancelled before attempt %d.", current_attempt + 1)
+                break
 
             needed = target_count - len(accepted_variations)
 
@@ -376,6 +396,10 @@ class MasterAgent(OrchestratorInterface):
             # ----------------------------------------------------------
 
             for offset, candidate in enumerate(raw_candidates):
+                if cancel_check and cancel_check():
+                    cancelled = True
+                    logger.info("Generation cancelled during validation on attempt %d.", current_attempt)
+                    break
 
                 val_result: ValidationResult = (
                     self.quality_gate.evaluate_candidate(
@@ -452,6 +476,7 @@ class MasterAgent(OrchestratorInterface):
                 else:
 
                     total_rejected += 1
+                    rejected_variations.append(candidate)
 
                     logger.debug(
                         "Candidate rejected: id=%s, reasons=%s",
@@ -533,6 +558,22 @@ class MasterAgent(OrchestratorInterface):
                 if len(accepted_variations) >= target_count:
                     break
 
+            if progress_callback:
+                try:
+                    progress_callback({
+                        "stage": "VALIDATING",
+                        "generated_count": total_generated,
+                        "accepted_count": len(accepted_variations),
+                        "rejected_count": total_rejected,
+                        "requested_count": target_count,
+                        "attempt": current_attempt,
+                        "max_attempts": self.max_regeneration_attempts,
+                    })
+                except Exception:
+                    pass
+            if cancelled:
+                break
+
         # --------------------------------------------------------------
         # Step 9: Assemble final generation results
         # --------------------------------------------------------------
@@ -583,6 +624,7 @@ class MasterAgent(OrchestratorInterface):
         selected_variations = [v for v in accepted_variations if v.id in selected_ids]
         qt = (question_type or "quantitative").strip().lower()
         response_variations = []
+        selected_candidate_map: List[dict] = []
         for variation in selected_variations[:target_count]:
             q_text, a_text = format_variation_for_question_type(
                 question_text=variation.question,
@@ -593,6 +635,28 @@ class MasterAgent(OrchestratorInterface):
                 blueprint=blueprints_by_id.get(variation.id),
                 learning_objective=variation.learning_objective or analysis.learning_objective,
             )
+            val = variation.validation_result
+            dup = variation.duplicate_result
+            selected_candidate_map.append({
+                "candidate_id": variation.id,
+                "question": q_text,
+                "answer_key": a_text,
+                "original_question": variation.question,
+                "original_answer_key": variation.answer_key,
+                "difficulty": variation.difficulty,
+                "domain": variation.domain or request.domain,
+                "learning_objective": variation.learning_objective or analysis.learning_objective,
+                "duplicate_score": dup.similarity_score if dup else 0.0,
+                "validation_summary": {
+                    "is_valid": val.is_valid if val else True,
+                    "objective_valid": val.objective_valid if val else True,
+                    "answer_valid": val.answer_valid if val else True,
+                    "is_difficulty_equivalent": val.is_difficulty_equivalent if val else True,
+                    "difficulty_score": val.difficulty_score.score if val else variation.difficulty,
+                    "blooms_level": val.difficulty_score.blooms_level if val else analysis.bloom_level,
+                    "reasons": list(val.reasons) if val else [],
+                } if val else None,
+            })
             response_variations.append(
                 VariationOutput(
                     question=q_text,
@@ -601,10 +665,21 @@ class MasterAgent(OrchestratorInterface):
                 )
             )
 
+        self.last_accepted_variations = list(selected_variations[:target_count])
+        self.last_rejected_variations = rejected_variations
+        self.last_selected_candidate_map = selected_candidate_map
+        self.last_blueprints_by_id = dict(blueprints_by_id)
+
         response = GenerationResponse(
             variations=response_variations,
             duplicate_rate=duplicate_rate,
-            selection={"selected": selected_meta, "excluded": excluded_meta, "selected_count": len(response_variations), "shortfall": max(0, target_count - len(response_variations))},
+            selection={
+                "selected": selected_meta,
+                "excluded": excluded_meta,
+                "selected_count": len(response_variations),
+                "shortfall": max(0, target_count - len(response_variations)),
+                "cancelled": cancelled,
+            },
         )
 
         # --------------------------------------------------------------

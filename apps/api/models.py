@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from sqlalchemy import (
+    Boolean,
     Column,
     String,
     Float,
@@ -22,17 +23,47 @@ from sqlalchemy.orm import relationship
 from apps.api.database import Base
 
 
+class UserDB(Base):
+    __tablename__ = "users"
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    email = Column(String(255), unique=True, nullable=False, index=True)
+    username = Column(String(100), unique=True, nullable=False, index=True)
+    password_hash = Column(String(255), nullable=False)
+    role = Column(String(30), nullable=False, default="instructor")  # admin | instructor | reviewer
+    is_active = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+
 class GenerationRunDB(Base):
     __tablename__ = "generation_runs"
+    __table_args__ = (
+        Index("ix_generation_runs_created_at", "created_at"),
+        Index("ix_generation_runs_domain", "domain"),
+        Index("ix_generation_runs_status", "status"),
+        Index("ix_generation_runs_owner_id", "owner_id"),
+    )
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid4()))
     seed_question = Column(Text, nullable=False)
     domain = Column(String(100), nullable=False)
+    topic = Column(String(255), nullable=True)
+    subtopic = Column(String(255), nullable=True)
+    learning_objective = Column(Text, nullable=True)
+    question_type = Column(String(50), nullable=True, default="quantitative")
+    target_difficulty = Column(Float, nullable=True)
+    status = Column(String(40), nullable=False, default="completed")
     requested_count = Column(Integer, nullable=False)
+    generated_count = Column(Integer, nullable=True, default=0)
     accepted_count = Column(Integer, nullable=False)
+    rejected_count = Column(Integer, nullable=True, default=0)
     duplicate_count = Column(Integer, nullable=False)
     duplicate_rate = Column(Float, nullable=False)
     generation_time_seconds = Column(Float, nullable=False)
+    verification_status = Column(String(40), nullable=False, default="not_verified")
+    error_detail = Column(Text, nullable=True)
+    owner_id = Column(String(36), nullable=True)
+    job_id = Column(String(36), nullable=True)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
     variations = relationship(
@@ -42,6 +73,13 @@ class GenerationRunDB(Base):
 
 class QuestionVariationDB(Base):
     __tablename__ = "question_variations"
+    __table_args__ = (
+        Index("ix_question_variations_run_id", "run_id"),
+        Index("ix_question_variations_domain", "domain"),
+        Index("ix_question_variations_approval_status", "approval_status"),
+        Index("ix_question_variations_verification_status", "verification_status"),
+        Index("ix_question_variations_is_accepted", "is_accepted"),
+    )
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid4()))
     run_id = Column(String(36), ForeignKey("generation_runs.id"), nullable=False)
@@ -50,7 +88,18 @@ class QuestionVariationDB(Base):
     answer_key = Column(Text, nullable=False)
     difficulty = Column(Float, nullable=False)
     domain = Column(String(100), nullable=True)
+    topic = Column(String(255), nullable=True)
     question_type = Column(String(50), nullable=True, default="quantitative")
+    seed_question = Column(Text, nullable=True)
+    learning_objective = Column(Text, nullable=True)
+    is_accepted = Column(Integer, nullable=False, default=1)
+    approval_status = Column(String(30), nullable=False, default="pending")
+    verification_status = Column(String(40), nullable=False, default="not_verified")
+    verification_run_id = Column(String(36), nullable=True)
+    duplicate_score = Column(Float, nullable=True)
+    validation_summary_json = Column(Text, nullable=True)
+    rejection_reasons_json = Column(Text, nullable=True)
+    owner_id = Column(String(36), nullable=True)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
 
     run = relationship("GenerationRunDB", back_populates="variations")
@@ -58,6 +107,10 @@ class QuestionVariationDB(Base):
 
 class ReviewItemDB(Base):
     __tablename__ = "review_items"
+    __table_args__ = (
+        Index("ix_review_items_status", "status"),
+        Index("ix_review_items_created_at", "created_at"),
+    )
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid4()))
     question_text = Column(Text, nullable=False)
@@ -89,6 +142,7 @@ class VerificationRunDB(Base):
     reliability_status = Column(String(50), nullable=False)
     metrics_json = Column(Text, nullable=True)
     limitations_json = Column(Text, nullable=True)
+    owner_id = Column(String(36), nullable=True)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
 
     claims = relationship("VerificationClaimDB", back_populates="run", cascade="all, delete-orphan")
@@ -108,8 +162,6 @@ class GenerationIntegrationDB(Base):
     )
 
     id = Column(String(36), primary_key=True, default=lambda: str(uuid4()))
-    # This is the stable internal run UUID generated by MasterAgent. The
-    # generation repository uses it as GenerationRunDB.id when available.
     # The stable internal run UUID is intentionally a logical link. Stage 3
     # creates it before the legacy GenerationRunDB row is saved, so a hard FK
     # would reject valid one-candidate persistence calls.
@@ -130,12 +182,34 @@ class GenerationIntegrationDB(Base):
     semantic_nli_status = Column(String(30), nullable=False, default="disabled")
     semantic_nli_json = Column(Text, nullable=True)
     evaluation_metrics_json = Column(Text, nullable=True)
+    owner_id = Column(String(36), nullable=True)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
 
     evidence = relationship(
         "GenerationEvidenceDB", back_populates="integration",
         cascade="all, delete-orphan", order_by="GenerationEvidenceDB.position"
     )
+
+
+class CandidateVerificationHistoryDB(Base):
+    """Append-only history of every verification attempt for a candidate."""
+
+    __tablename__ = "candidate_verification_history"
+    __table_args__ = (
+        Index("ix_cand_verif_hist_run_cand", "generation_run_id", "candidate_id"),
+    )
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    generation_run_id = Column(String(255), nullable=False)
+    candidate_id = Column(String(255), nullable=False)
+    verification_run_id = Column(
+        String(36), ForeignKey("verification_runs.id", ondelete="SET NULL"), nullable=True
+    )
+    status = Column(String(50), nullable=False)
+    evidence_count = Column(Integer, nullable=False, default=0)
+    reliability_score = Column(Float, nullable=True)
+    error = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
 
 
 class GenerationEvidenceDB(Base):
@@ -185,6 +259,11 @@ class VerificationClaimDB(Base):
     score = Column(Float, nullable=False)
     reason = Column(Text, nullable=False)
     evidence_json = Column(Text, nullable=True)
+    verification_method = Column(String(50), nullable=False, default="deterministic")
+    supporting_evidence_json = Column(Text, nullable=True)
+    contradicting_evidence_json = Column(Text, nullable=True)
+    source_title = Column(Text, nullable=True)
+    verified_at = Column(DateTime(timezone=True), nullable=True)
     review_status = Column(String(30), nullable=False, default="pending")
     reviewer_decision = Column(String(30), nullable=True)
     reviewer_notes = Column(Text, nullable=True)
@@ -202,6 +281,141 @@ class VerificationReviewHistoryDB(Base):
     decision = Column(String(30), nullable=False)
     notes = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+
+class GenerationJobDB(Base):
+    """Persistent lifecycle tracking for background generation runs."""
+
+    __tablename__ = "generation_jobs"
+    __table_args__ = (
+        Index("ix_generation_jobs_status", "status"),
+        Index("ix_generation_jobs_owner_id", "owner_id"),
+        Index("ix_generation_jobs_created_at", "created_at"),
+    )
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    owner_id = Column(String(36), nullable=True)
+    run_id = Column(String(36), nullable=True)
+    domain = Column(String(100), nullable=False)
+    topic = Column(String(255), nullable=True)
+    subtopic = Column(String(255), nullable=True)
+    learning_objective = Column(Text, nullable=True)
+    seed_question = Column(Text, nullable=False)
+    question_type = Column(String(50), nullable=False, default="quantitative")
+    requested_count = Column(Integer, nullable=False)
+    target_difficulty = Column(Float, nullable=True)
+    auto_verify = Column(Boolean, nullable=False, default=False)
+    semantic_consistency = Column(Boolean, nullable=False, default=False)
+    status = Column(String(30), nullable=False, default="QUEUED")
+    progress_pct = Column(Float, nullable=False, default=0.0)
+    stage_message = Column(Text, nullable=True)
+    generated_count = Column(Integer, nullable=False, default=0)
+    accepted_count = Column(Integer, nullable=False, default=0)
+    rejected_count = Column(Integer, nullable=False, default=0)
+    verified_count = Column(Integer, nullable=False, default=0)
+    cancel_requested = Column(Boolean, nullable=False, default=False)
+    error_detail = Column(Text, nullable=True)
+    result_summary_json = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    started_at = Column(DateTime(timezone=True), nullable=True)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class AssessmentDB(Base):
+    """Persistent assessment linked to original generated candidates where applicable."""
+
+    __tablename__ = "assessments"
+    __table_args__ = (
+        Index("ix_assessments_domain", "domain"),
+        Index("ix_assessments_created_at", "created_at"),
+        Index("ix_assessments_owner_id", "owner_id"),
+    )
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    title = Column(String(255), nullable=False)
+    domain = Column(String(100), nullable=False)
+    topic = Column(String(255), nullable=False, default="Core Principles")
+    learning_objective = Column(Text, nullable=True)
+    bloom_level = Column(String(50), nullable=False, default="Apply")
+    total_questions = Column(Integer, nullable=False, default=0)
+    difficulty_distribution_json = Column(Text, nullable=True)
+    difficulty_counts_json = Column(Text, nullable=True)
+    question_types_json = Column(Text, nullable=True)
+    verification_status = Column(String(40), nullable=False, default="not_verified")
+    approval_status = Column(String(30), nullable=False, default="draft")
+    owner_id = Column(String(36), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    updated_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+
+    questions = relationship(
+        "AssessmentQuestionDB",
+        back_populates="assessment",
+        cascade="all, delete-orphan",
+        order_by="AssessmentQuestionDB.position",
+    )
+
+
+class AssessmentQuestionDB(Base):
+    __tablename__ = "assessment_questions"
+    __table_args__ = (
+        Index("ix_assessment_questions_assessment_id", "assessment_id"),
+    )
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    assessment_id = Column(
+        String(36), ForeignKey("assessments.id", ondelete="CASCADE"), nullable=False
+    )
+    position = Column(Integer, nullable=False, default=0)
+    source_run_id = Column(String(36), nullable=True)
+    source_candidate_id = Column(String(255), nullable=True)
+    source_variation_id = Column(String(36), nullable=True)
+    question_type = Column(String(50), nullable=False, default="quantitative")
+    question = Column(Text, nullable=False)
+    answer_key = Column(Text, nullable=False)
+    options_json = Column(Text, nullable=True)
+    difficulty = Column(Float, nullable=False, default=0.5)
+    domain = Column(String(100), nullable=False)
+    learning_objective = Column(Text, nullable=True)
+    explanation = Column(Text, nullable=True)
+    rubric_json = Column(Text, nullable=True)
+    acceptable_answers_json = Column(Text, nullable=True)
+    verification_status = Column(String(40), nullable=False, default="not_verified")
+    approval_status = Column(String(30), nullable=False, default="pending")
+
+    assessment = relationship("AssessmentDB", back_populates="questions")
+
+
+class CodingExecutionResultDB(Base):
+    """Persisted isolated coding-question execution results linked to a candidate."""
+
+    __tablename__ = "coding_execution_results"
+    __table_args__ = (
+        Index("ix_coding_exec_candidate_id", "candidate_id"),
+        Index("ix_coding_exec_run_id", "run_id"),
+    )
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    run_id = Column(String(36), nullable=True)
+    candidate_id = Column(String(255), nullable=True)
+    variation_id = Column(String(36), nullable=True)
+    code = Column(Text, nullable=False)
+    function_signature = Column(String(255), nullable=True)
+    status = Column(String(40), nullable=False)
+    sandbox_backend = Column(String(40), nullable=False)
+    static_check_passed = Column(Boolean, nullable=False, default=False)
+    static_issues_json = Column(Text, nullable=True)
+    test_results_json = Column(Text, nullable=True)
+    passed_count = Column(Integer, nullable=False, default=0)
+    total_count = Column(Integer, nullable=False, default=0)
+    stdout = Column(Text, nullable=True)
+    stderr = Column(Text, nullable=True)
+    error_message = Column(Text, nullable=True)
+    timed_out = Column(Boolean, nullable=False, default=False)
+    duration_ms = Column(Float, nullable=False, default=0.0)
+    limitations_json = Column(Text, nullable=True)
+    owner_id = Column(String(36), nullable=True)
+    executed_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
 
 
 class CandidateRepairDB(Base):

@@ -26,7 +26,7 @@ class TestHealthEndpoint:
     def test_health_has_version(self):
         d = client.get("/api/v1/health").json()
         assert "version" in d
-        assert d["version"].startswith("1.")
+        assert d["version"].startswith(("1.", "2."))
 
     def test_health_has_providers_block(self):
         d = client.get("/api/v1/health").json()

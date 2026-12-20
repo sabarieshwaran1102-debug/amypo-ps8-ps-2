@@ -644,6 +644,9 @@ function VerificationReportView({ report }: { report: VerificationResponse }) {
 function ClaimCard({ claim }: { claim: VerificationClaim }) {
   const tone = claimTone(claim.status)
   const hasContradictions = Array.isArray(claim.contradictions) && claim.contradictions.length > 0
+  const supporting = claim.supporting_evidence ?? []
+  const contradicting = claim.contradicting_evidence ?? []
+  const method = claim.verification_method ?? 'deterministic'
 
   return (
     <div className="rounded-xl border border-[#9AAAC0]/14 bg-[#0B1220]/55 p-4">
@@ -651,6 +654,9 @@ function ClaimCard({ claim }: { claim: VerificationClaim }) {
         <div className="flex flex-wrap items-center gap-2">
           <StatusPill tone={tone} dot>
             {claim.status.replace(/_/g, ' ')}
+          </StatusPill>
+          <StatusPill tone={method.includes('nli_model') ? 'violet' : method.includes('fallback') ? 'amber' : 'cyan'}>
+            {method.replace(/\+/g, ' + ')}
           </StatusPill>
           {claim.source_status && (
             <StatusPill tone={claim.source_status.valid ? 'mint' : 'neutral'}>
@@ -663,8 +669,50 @@ function ClaimCard({ claim }: { claim: VerificationClaim }) {
         </span>
       </div>
 
-      <p className="mt-2.5 text-[13.5px] leading-relaxed text-[#F3F6FC]">{claim.claim}</p>
-      <p className="mt-1.5 text-[12px] text-[#9AAAC0]">{claim.reason}</p>
+      {/* Side-by-side Claim vs Evidence comparison */}
+      <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
+        <div className="rounded-lg border border-[#9AAAC0]/14 bg-[#172438]/35 p-3">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#6C7F99]">
+            Extracted Claim
+          </p>
+          <p className="mt-1 text-[13px] leading-relaxed text-[#F3F6FC]">{claim.claim}</p>
+          <p className="mt-1.5 text-[11.5px] text-[#9AAAC0]">{claim.reason}</p>
+        </div>
+
+        <div className="rounded-lg border border-[#9AAAC0]/14 bg-[#0B1220]/65 p-3">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#6C7F99]">
+            Evidence Comparison
+          </p>
+          {supporting.length > 0 ? (
+            <div className="mt-1 space-y-1.5">
+              {supporting.map((ev, i) => (
+                <div key={i} className="text-[12px] text-[#C9F0E0]">
+                  <p className="font-mono text-[10.5px] text-[#54D6A0]">
+                    {ev.title ?? ev.source ?? 'Supporting source'}
+                    {ev.page != null ? ` · p.${String(ev.page)}` : ''}
+                    {ev.section ? ` · ${ev.section}` : ''}
+                  </p>
+                  {ev.excerpt && <p className="mt-0.5 line-clamp-3 text-[#C9D6E8]">{ev.excerpt}</p>}
+                </div>
+              ))}
+            </div>
+          ) : claim.evidence && (claim.evidence.source || claim.evidence.excerpt) ? (
+            <div className="mt-1 text-[12px]">
+              <p className="font-mono text-[10.5px] text-[#45D6E8]">
+                {claim.evidence.title ?? claim.evidence.source ?? 'Matched source'}
+                {claim.evidence.page != null ? ` · p.${String(claim.evidence.page)}` : ''}
+              </p>
+              {claim.evidence.excerpt && (
+                <p className="mt-0.5 line-clamp-3 text-[#C9D6E8]">{claim.evidence.excerpt}</p>
+              )}
+            </div>
+          ) : (
+            <p className="mt-1 text-[12px] text-[#9AAAC0]">
+              No matching evidence excerpt attached for this claim.
+            </p>
+          )}
+        </div>
+      </div>
 
       {claim.evidence && (claim.evidence.source || claim.evidence.chunk_id) && (
         <div className="mt-2.5 flex flex-wrap gap-2 text-[11.5px] text-[#C9D6E8]">
@@ -686,14 +734,30 @@ function ClaimCard({ claim }: { claim: VerificationClaim }) {
         </div>
       )}
 
-      {hasContradictions && (
+      {(hasContradictions || contradicting.length > 0) && (
         <div className="mt-2.5 rounded-lg border border-[#EC7B87]/28 bg-[#EC7B87]/8 p-2.5 text-[12px] text-[#F1BAC1]">
           <p className="font-semibold text-[#EC7B87]">
-            {claim.contradictions!.length} contradiction signal(s) detected
+            {Math.max(claim.contradictions?.length ?? 0, contradicting.length)} contradiction signal(s) detected
           </p>
-          <pre className="mt-1 overflow-x-auto font-mono text-[11px] opacity-90">
-            {JSON.stringify(claim.contradictions, null, 2)}
-          </pre>
+          {contradicting.length > 0 ? (
+            <ul className="mt-1.5 space-y-1.5">
+              {contradicting.map((c, i) => (
+                <li key={i} className="rounded border border-[#EC7B87]/20 bg-[#0B1220]/45 p-2 text-[11.5px]">
+                  <p className="font-medium text-[#F5B4BC]">{c.reason ?? 'Contradicting value or statement'}</p>
+                  {c.excerpt && <p className="mt-0.5 text-[#D7E1EE]">{c.excerpt}</p>}
+                  {(c.source || c.page != null) && (
+                    <p className="mt-0.5 font-mono text-[10.5px] text-[#9AAAC0]">
+                      {c.source ?? 'Source'}{c.page != null ? ` · p.${String(c.page)}` : ''}
+                    </p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <pre className="mt-1 overflow-x-auto font-mono text-[11px] opacity-90">
+              {JSON.stringify(claim.contradictions, null, 2)}
+            </pre>
+          )}
         </div>
       )}
 

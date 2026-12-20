@@ -38,6 +38,22 @@ def _round_sig(x: float, sig: int = 3) -> str:
     return f"{rounded:g}"
 
 
+def _indefinite_article(phrase: str) -> str:
+    """Return 'an' before vowel-sounding words/acronyms, otherwise 'a'."""
+    word = str(phrase or "").strip().split()[0] if str(phrase or "").strip() else ""
+    if not word:
+        return "a"
+    lower = word.casefold()
+    # Acronyms read letter-by-letter starting with vowel sounds (LED, RC, EV, XL...)
+    if word.isupper() and word[0] in "AEFHILMNORSX":
+        return "an"
+    if lower.startswith(("hon", "hour", "heir")):
+        return "an"
+    if lower.startswith(("uni", "use", "eur", "one")):
+        return "a"
+    return "an" if lower[0] in "aeiou" else "a"
+
+
 class QuestionTypeGenerator:
     """
     Generates all four question types from a blueprint + answer key pair.
@@ -141,7 +157,7 @@ class QuestionTypeGenerator:
             question_text = (
                 f"Implement a Python function `operation_count(n, c)` that returns the "
                 f"approximate operation count for an algorithm with time complexity "
-                f"T(n) = c × n × log₂(n) for a {bp.scenario}."
+                f"T(n) = c × n × log₂(n) for {_indefinite_article(bp.scenario)} {bp.scenario}."
             )
         else:
             # Non-CS domain: generate a formula-verification function
@@ -190,7 +206,7 @@ class QuestionTypeGenerator:
     ) -> DescriptiveQuestion:
         """Generate a descriptive question with model answer and marking rubric."""
         question_text = (
-            f"Explain the process of solving the following problem for a {bp.scenario}, "
+            f"Explain the process of solving the following problem for {_indefinite_article(bp.scenario)} {bp.scenario}, "
             f"stating the formula used, the substituted values, the calculated result, "
             f"and the significance of the answer in the context of {bp.domain}.\n\n"
             f"Problem: {answer_key.question_text}"
@@ -240,28 +256,41 @@ class QuestionTypeGenerator:
         unit: str,
         bp: VariationBlueprint,
     ) -> List[str]:
-        """Generate three plausible wrong answers using common student error patterns."""
+        """Generate three unique plausible wrong answers using common error patterns."""
         if correct is None or correct == 0:
-            return [f"0 {unit}".strip(), f"1 {unit}".strip(), f"100 {unit}".strip()]
+            return [f"1 {unit}".strip(), f"2 {unit}".strip(), f"10 {unit}".strip()]
 
         # Common mistakes: multiply instead of divide, off by factor 2, swap operands
         vals = list(bp.known_variables.values())
         if len(vals) >= 2:
-            wrong1 = vals[0] * vals[1]           # multiplication instead of division
-            wrong2 = correct * 2.0               # factor-of-2 error
-            wrong3 = vals[1] / max(1e-12, vals[0]) if vals[0] != 0 else correct + 10  # inverted
+            raw_candidates = [
+                vals[0] * vals[1],
+                correct * 2.0,
+                vals[1] / max(1e-12, vals[0]) if vals[0] != 0 else correct + 10.0,
+            ]
         else:
-            wrong1 = correct * 2.0
-            wrong2 = correct / 2.0
-            wrong3 = correct + 10.0
+            raw_candidates = [correct * 2.0, correct / 2.0, correct + 10.0]
 
-        distractors = []
-        for w in [wrong1, wrong2, wrong3]:
-            if abs(w - correct) > 0.001:
-                distractors.append(f"{_round_sig(w)} {unit}".strip())
-            else:
-                distractors.append(f"{correct + 5} {unit}".strip())
-        return distractors
+        correct_formatted = f"{_round_sig(correct)} {unit}".strip().casefold()
+        seen = {correct_formatted}
+        distractors: List[str] = []
+
+        for w in raw_candidates:
+            candidate_text = f"{_round_sig(w)} {unit}".strip()
+            if abs(w - correct) > 0.001 and candidate_text.casefold() not in seen:
+                distractors.append(candidate_text)
+                seen.add(candidate_text.casefold())
+
+        # Deterministic fallbacks guarantee 3 unique options distinct from correct answer.
+        offset = 1
+        while len(distractors) < 3:
+            fallback_val = correct + offset * max(1.0, abs(correct) * 0.25)
+            candidate_text = f"{_round_sig(fallback_val)} {unit}".strip()
+            if candidate_text.casefold() not in seen:
+                distractors.append(candidate_text)
+                seen.add(candidate_text.casefold())
+            offset += 1
+        return distractors[:3]
 
     @staticmethod
     def _build_acceptable_answers(correct: str) -> List[str]:
