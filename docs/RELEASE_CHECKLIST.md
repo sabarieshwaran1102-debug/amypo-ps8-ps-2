@@ -3,7 +3,7 @@
 ## Version Alignment Note
 
 - FastAPI app (`apps/api/main.py`, `apps/api/routes.py`): **`2.0.0`**
-- `pyproject.toml`: **`1.5.0`** (left unchanged in Phase 4 to avoid unrequested metadata/lock changes; align to `2.0.0` at release tag time).
+- `pyproject.toml`: **`2.0.0`** (aligned in Phase 5).
 
 ## Release Verification Gates
 

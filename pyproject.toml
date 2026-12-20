@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "amigo"
-version = "1.5.0"
-description = "AMIGO - Assignment Question Iteration & Variation Generation System (PS8)"
+version = "2.0.0"
+description = "AMYPO - Unified AI Question Generation (PS8), RAG, and Hallucination Verification (PS2) Platform"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [

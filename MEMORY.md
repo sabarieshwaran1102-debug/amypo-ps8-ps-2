@@ -90,3 +90,17 @@ npm run build
 - **New Phase 4 docs:** `docs/BACKUP_AND_RECOVERY.md`, `docs/MONITORING_AND_LOGGING.md`, `docs/PRODUCTION_READINESS.md`, `docs/RELEASE_CHECKLIST.md`, `docs/AI_EVALUATION.md`.
 - **Remaining blockers (unchanged):** Docker CLI not installed on this host; CPU-only Intel i3-1315U host (GPU 60-variation Ollama SLA `< 5 min` pending GPU hardware).
 - **Version note:** API reports `2.0.0`; `pyproject.toml` remains `1.5.0` (documented in `docs/RELEASE_CHECKLIST.md`).
+
+
+---
+
+## Phase 5 — Final Production Readiness & Release Validation (2026-12-19)
+
+- **Version aligned:** `pyproject.toml` `1.5.0` → **`2.0.0`**.
+- **`.gitignore` hardened:** Added `data/*.db-wal`, `data/*.db-shm`, `data/backups/`, `data/fine_tuning_dataset.jsonl` (note: these files remain tracked in commit `46dde9d` until the user runs `git rm --cached` in a follow-up commit).
+- **Sensitive-data check:** `data/amigo.db` `users=0`; `data/fine_tuning_dataset.jsonl` `0` email/secret hits; source scan `0` hardcoded secrets; `npm audit --omit=dev` `0` vulnerabilities.
+- **Expanded PS2 evaluation (`N=24`, deterministic):** `TP=14, FP=0, TN=10, FN=0`, `precision=1.0`, `recall=1.0`, `f1=1.0`, `fpr=0.0`, `fnr=0.0`, `14.08 ms` (`tests/test_phase5_evaluation.py`).
+- **Live Ollama smoke check:** `nomic-embed-text:latest` `386.14 ms` → cached `0.03 ms` (`dim=768`); `qwen3:4b` cold smoke `25,980.87 ms` (`ok=true`); unavailable host handled gracefully.
+- **Final suites:** Backend `474 passed, 3 skipped, 0 failed` (`327.09 s`), `tsc --noEmit` `0` errors, Vitest `11/11`, `vite build` `0` warnings (`803 ms`), Playwright E2E v2 **`16/16 passed`**.
+- **Report:** `docs/PHASE_5_FINAL_REPORT.md`.
+- **Release status:** **READY WITH DOCUMENTED LIMITATIONS** (Docker CLI absent on host; CPU-only host for GPU SLA).
