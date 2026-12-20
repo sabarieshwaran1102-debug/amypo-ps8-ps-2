@@ -1,0 +1,69 @@
+{
+  "provider": "mock-deterministic",
+  "count_per_domain": 10,
+  "domains": {
+    "Physics": {
+      "accepted_count": 5,
+      "unique_question_count": 5,
+      "semantic_distinctness": 1.0,
+      "learning_objective_preservation": 1.0,
+      "answer_correctness": 1.0,
+      "difficulty_equivalence": 1.0,
+      "duplicate_rate": 0.0,
+      "generation_time_seconds": 0.085,
+      "low_confidence_count": 0
+    },
+    "Computer Science": {
+      "accepted_count": 5,
+      "unique_question_count": 5,
+      "semantic_distinctness": 1.0,
+      "learning_objective_preservation": 1.0,
+      "answer_correctness": 1.0,
+      "difficulty_equivalence": 1.0,
+      "duplicate_rate": 0.7667,
+      "generation_time_seconds": 0.131,
+      "low_confidence_count": 0
+    },
+    "Mathematics": {
+      "accepted_count": 5,
+      "unique_question_count": 5,
+      "semantic_distinctness": 1.0,
+      "learning_objective_preservation": 1.0,
+      "answer_correctness": 1.0,
+      "difficulty_equivalence": 1.0,
+      "duplicate_rate": 0.8333,
+      "generation_time_seconds": 0.133,
+      "low_confidence_count": 0
+    },
+    "Electrical Engineering": {
+      "accepted_count": 5,
+      "unique_question_count": 5,
+      "semantic_distinctness": 1.0,
+      "learning_objective_preservation": 1.0,
+      "answer_correctness": 1.0,
+      "difficulty_equivalence": 1.0,
+      "duplicate_rate": 0.8333,
+      "generation_time_seconds": 0.132,
+      "low_confidence_count": 0
+    },
+    "Chemistry": {
+      "accepted_count": 5,
+      "unique_question_count": 5,
+      "semantic_distinctness": 1.0,
+      "learning_objective_preservation": 1.0,
+      "answer_correctness": 1.0,
+      "difficulty_equivalence": 1.0,
+      "duplicate_rate": 0.8333,
+      "generation_time_seconds": 0.133,
+      "low_confidence_count": 0
+    }
+  },
+  "aggregate": {
+    "accepted_count": 25,
+    "unique_question_count": 25,
+    "semantic_distinctness": 1.0,
+    "learning_objective_preservation": 1.0,
+    "answer_correctness": 1.0,
+    "difficulty_equivalence": 1.0
+  }
+}
